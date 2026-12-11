@@ -5,67 +5,56 @@ run-name: >-
       && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title)
       || '' }}
 
+# Tiered CI: a pull request builds on Windows only, plus macOS when macOS's own files changed
+# (`platforms` below) or the pull request has the label ci:full. Pushes to master, the merge
+# queue and release tags (release.yml calls this workflow before it publishes) build both.
 on:
-  # Tags start release.yml, which builds and tests on its own.
   push:
-    branches: ['**']
+    branches: [master]
+  # labeled/unlabeled: the label ci:full runs every platform; adding or removing it re-runs CI.
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  merge_group:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run; every other run has a group of its own, so
+# the runs on master all finish.
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Finds whether anything other than documentation changed. Documentation is every *.md file
-  # and the docs/ folder; LICENSE is not, because the install step ships it.
+  # Whether code changed, and which platforms' own files. Documentation (*.md, docs/) and the
+  # paths in `ignore` build nothing. A change to macOS-only code inside a shared file (an
+  # `#ifdef Q_OS_MACOS` block, an `if(APPLE)` block in CMakeLists.txt) builds only Windows: give
+  # such a pull request the label ci:full.
   changes:
-    runs-on: ubuntu-latest
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - id: diff
-        shell: bash
-        env:
-          EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          BEFORE: ${{ github.event.before }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            range="$PR_BASE...$PR_HEAD"
-          elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
-            range="$BEFORE..$GITHUB_SHA"
-          else
-            # A new branch: compare with the default branch.
-            range="origin/$DEFAULT_BRANCH...$GITHUB_SHA"
-          fi
-          # When the range cannot be read (a force push, say), build.
-          if ! files=$(git diff --name-only "$range"); then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          printf '%s\n' "$files"
-          if printf '%s\n' "$files" | grep -qvE '(\.md$|^docs/|^$)'; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "code=false" >> "$GITHUB_OUTPUT"
-          fi
+    uses: RangelReale/personal-ai-rules/.github/workflows/changes.yml@v0.12.0
+    with:
+      # No job reads these: the tools are EXCLUDE_FROM_ALL, and only the release runs
+      # release-macos.sh.
+      ignore: Taskfile.yml tools/ scripts/release-macos.sh
+      platforms: |
+        macos: src/*_mac.mm src/ui/MacApp.mm src/ui/MacApp.h resources/*.icns scripts/setup.sh
+        windows: src/*_win.cpp resources/*.rc scripts/setup.ps1
 
   build:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.main == 'true'
     strategy:
       fail-fast: false
+      # Windows always; macOS on full runs and when its own files changed.
+      # The runner's Visual Studio version changes over time; Ninja works with any.
       matrix:
-        include:
-          - os: windows-latest
-            # The runner's Visual Studio version changes over time; Ninja works with any.
-            preset: windows-ninja
-            setup: pwsh -File scripts/setup.ps1
-          - os: macos-latest
-            preset: macos
-            setup: sh scripts/setup.sh
+        include: >-
+          ${{ fromJSON(
+            (needs.changes.outputs.full == 'true' || contains(fromJSON(needs.changes.outputs.platforms), 'macos'))
+            && '[{"os": "windows-latest", "preset": "windows-ninja", "setup": "pwsh -File scripts/setup.ps1"}, {"os": "macos-latest", "preset": "macos", "setup": "sh scripts/setup.sh"}]'
+            || '[{"os": "windows-latest", "preset": "windows-ninja", "setup": "pwsh -File scripts/setup.ps1"}]') }}
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -112,18 +101,26 @@ jobs:
           name: dev-asset-cleaner-${{ matrix.preset }}
           path: dist
 
-  # The one check that branch protection requires. It passes when the build passed or was
-  # skipped for a documentation-only change. A skipped matrix job reports one check without
-  # the matrix in its name, so the build jobs themselves cannot be required.
+  # Fragments in changelog.d/ (see its README); a pull request without one passes.
+  changelog:
+    needs: changes
+    if: github.event_name == 'pull_request'
+    uses: RangelReale/personal-ai-rules/.github/workflows/changelog-check.yml@v0.12.0
+
+  # The one check that branch protection requires. It passes when every other job passed or was
+  # skipped (a documentation-only change, the changelog check outside pull requests). A skipped
+  # matrix job reports one check without the matrix in its name, so the build jobs themselves
+  # cannot be required.
   ci:
-    needs: [changes, build]
+    needs: [changes, build, changelog]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - shell: bash
         env:
-          CHANGES: ${{ needs.changes.result }}
-          BUILD: ${{ needs.build.result }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "changes: $CHANGES, build: $BUILD"
-          [ "$CHANGES" = success ] && { [ "$BUILD" = success ] || [ "$BUILD" = skipped ]; }
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success | skipped) ;; *) exit 1 ;; esac
+          done
