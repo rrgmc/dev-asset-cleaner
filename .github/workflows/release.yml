@@ -1,6 +1,7 @@
 name: release
 
-# Pushing a tag vX.Y.Z (or X.Y.Z, or vX.Y.Z-rc.N for a prerelease) publishes a GitHub release for it, builds and tests dev-asset-cleaner,
+# Pushing a tag vX.Y.Z (or X.Y.Z, or vX.Y.Z-rc.N for a prerelease) runs the full CI (build.yml,
+# every platform) on the tag, publishes a GitHub release for it, builds and tests dev-asset-cleaner,
 # then attaches the Windows setup and the notarised macOS disk image to the release. To redo it
 # for an existing tag, run the workflow by hand with the tag: the code comes from the tag, this
 # file from the branch it runs on.
@@ -32,11 +33,18 @@ permissions:
   contents: write
 
 jobs:
+  # Every platform must pass CI before the release is published.
+  ci:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+
   # Checks the tag and publishes its release, unless one exists already. A release published
   # with the workflow's token does not start other workflows, so this does not run twice.
   # A tag vX.Y.Z-rc.N publishes a prerelease. The build takes only X.Y.Z, because CMake's
   # project(VERSION) accepts numbers alone; the release title keeps the full version.
   release:
+    needs: ci
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -145,7 +153,7 @@ jobs:
   macos-dmg:
     needs: release
     runs-on: macos-latest
-    # The signing secrets live in this environment, which should admit only v* tags and master.
+    # The signing secrets live in this environment, which admits only v* tags.
     environment: release
 
     steps:
