@@ -155,6 +155,13 @@ work in the main checkout's working tree, which stays on `master`.
   once per link.
 - The folder filter matches paths as well as names. Tests that filter must use text that
   cannot occur in a temporary folder name.
+- Code that only one platform compiles goes in a file of its own behind one header:
+  `<Thing>_win.cpp`, `<Thing>_mac.cpp` or `.mm`, and `<Thing>_none.cpp` for the rest
+  (`_unix.cpp` when macOS and Linux share it), added by CMake's `if(WIN32)`/`if(APPLE)` source
+  lists (`Desktop`, `Icons`, `ItemCheckStyle`, `SystemFolders`, `LoginItem`, `TrayIcon`).
+  Shared files keep only `#ifdef`s that pick a value, so CI's `platforms` rules in `build.yml`
+  can tell which platform a change affects; add a new platform file there if no pattern
+  covers it.
 - On macOS, Qt's `Ctrl` is the Command key and `Meta` is Control.
 - The app icon is drawn in `src/ui/Icons.cpp`. `resources/dev-asset-cleaner.ico` and `.icns`
   are generated from it by the `make_icons` target and committed; regenerate them after
