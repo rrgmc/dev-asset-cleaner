@@ -160,7 +160,7 @@ jobs:
   macos-dmg:
     needs: release
     runs-on: macos-latest
-    # The signing secrets live in this environment, which should admit only v* tags and master.
+    # The signing secrets live in this environment, which admits only v* tags.
     environment: release
 
     steps:
