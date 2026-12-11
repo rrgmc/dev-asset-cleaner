@@ -68,13 +68,16 @@ qt_add_library(dac_core STATIC
     src/clean/KnownCaches.h src/clean/KnownCaches.cpp
     src/clean/Monitor.h src/clean/Monitor.cpp
     src/clean/Scanner.h src/clean/Scanner.cpp
-    src/clean/SystemFolders.h src/clean/SystemFolders.cpp
+    src/clean/SystemFolders.h src/clean/SystemFolders_p.h src/clean/SystemFolders.cpp
 )
 target_include_directories(dac_core PUBLIC src)
 target_link_libraries(dac_core PUBLIC Qt6::Gui Qt6::Concurrent)
 if(WIN32)
+    target_sources(dac_core PRIVATE src/clean/SystemFolders_win.cpp)
     # SystemFolders reads the user's security identifier for the Recycle Bin folders.
     target_link_libraries(dac_core PRIVATE advapi32)
+else()
+    target_sources(dac_core PRIVATE src/clean/SystemFolders_unix.cpp)
 endif()
 
 # Widgets, shared by the app and the GUI test.
@@ -84,6 +87,7 @@ qt_add_library(dac_ui STATIC
     src/ui/DetectDialog.h src/ui/DetectDialog.cpp
     src/ui/CleanableListView.h src/ui/CleanableListView.cpp
     src/ui/CleanChoice.h src/ui/CleanChoice.cpp
+    src/ui/Desktop.h
     src/ui/ExcludeDialog.h src/ui/ExcludeDialog.cpp
     src/ui/FolderDelegate.h src/ui/FolderDelegate.cpp
     src/ui/FolderDialog.h src/ui/FolderDialog.cpp
@@ -94,8 +98,8 @@ qt_add_library(dac_ui STATIC
     src/ui/GroupModel.h src/ui/GroupModel.cpp
     src/ui/Format.h
     src/ui/FreeSpaceDialog.h src/ui/FreeSpaceDialog.cpp
-    src/ui/Icons.h src/ui/Icons.cpp
-    src/ui/ItemCheckStyle.h src/ui/ItemCheckStyle.cpp
+    src/ui/Icons.h src/ui/Icons_p.h src/ui/Icons.cpp
+    src/ui/ItemCheckStyle.h
     src/ui/ItemsDialog.h src/ui/ItemsDialog.cpp
     src/ui/LoginItem.h
     src/ui/MainWindow.h src/ui/MainWindow.cpp
@@ -115,19 +119,21 @@ target_link_libraries(dac_ui PUBLIC dac_core Qt6::Widgets)
 if(APPLE)
     enable_language(OBJCXX)
     target_sources(dac_ui PRIVATE
-        src/ui/TrayIcon_mac.mm src/ui/LoginItem_mac.mm src/ui/MacApp.h src/ui/MacApp.mm)
+        src/ui/TrayIcon_mac.mm src/ui/LoginItem_mac.mm src/ui/MacApp.h src/ui/MacApp.mm
+        src/ui/Desktop_mac.cpp src/ui/Icons_mac.cpp src/ui/ItemCheckStyle_mac.cpp)
     set_source_files_properties(src/ui/TrayIcon_mac.mm src/ui/LoginItem_mac.mm src/ui/MacApp.mm
         PROPERTIES COMPILE_OPTIONS -fobjc-arc)
     target_link_libraries(dac_ui PUBLIC "-framework AppKit" "-framework ServiceManagement")
 else()
-    target_sources(dac_ui PRIVATE src/ui/TrayIcon.cpp)
+    target_sources(dac_ui PRIVATE src/ui/TrayIcon.cpp src/ui/Icons_none.cpp
+        src/ui/ItemCheckStyle_none.cpp)
 endif()
 if(WIN32)
-    target_sources(dac_ui PRIVATE src/ui/LoginItem_win.cpp src/ui/WinDesktop.h
-        src/ui/WinDesktop.cpp)
+    target_sources(dac_ui PRIVATE src/ui/LoginItem_win.cpp src/ui/Desktop_win.cpp
+        src/ui/WinDesktop.h src/ui/WinDesktop.cpp)
     target_link_libraries(dac_ui PUBLIC Ole32 Dwmapi)
 elseif(NOT APPLE)
-    target_sources(dac_ui PRIVATE src/ui/LoginItem_none.cpp)
+    target_sources(dac_ui PRIVATE src/ui/LoginItem_none.cpp src/ui/Desktop_none.cpp)
 endif()
 
 qt_add_executable(dev-asset-cleaner WIN32 MACOSX_BUNDLE

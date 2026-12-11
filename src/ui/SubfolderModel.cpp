@@ -135,10 +135,8 @@ void SubfolderModel::reload()
             QDir::Dirs | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot | QDir::NoSymLinks,
             QDir::Name | QDir::IgnoreCase);
         for (const QFileInfo &e : entries) {
-#ifdef Q_OS_WIN
             if (e.isJunction())
                 continue;
-#endif
             Row r;
             r.name = e.fileName();
             r.path = e.filePath();

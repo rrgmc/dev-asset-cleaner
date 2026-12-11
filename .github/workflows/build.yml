@@ -39,7 +39,7 @@ jobs:
       # release-macos.sh.
       ignore: Taskfile.yml tools/ scripts/release-macos.sh
       platforms: |
-        macos: src/*_mac.mm src/ui/MacApp.mm src/ui/MacApp.h resources/*.icns scripts/setup.sh
+        macos: src/*_mac.mm src/*_mac.cpp src/ui/MacApp.* src/clean/SystemFolders_unix.cpp resources/*.icns scripts/setup.sh
         windows: src/*_win.cpp src/ui/WinDesktop.* resources/*.rc scripts/setup.ps1
 
   build:
