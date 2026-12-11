@@ -41,10 +41,6 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
-#ifdef Q_OS_MACOS
-#include <QPainter>
-#include <QProxyStyle>
-#endif
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTimer>
@@ -53,16 +49,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
-#ifdef Q_OS_MACOS
-#include "MacApp.h"
-#endif
-#ifdef Q_OS_WIN
-#include "WinDesktop.h"
-
-#include <windows.h>
-// windows.h maps this to DocumentPropertiesW, which clashes with QIcon::ThemeIcon.
-#undef DocumentProperties
-#endif
+#include "Desktop.h"
 
 namespace {
 constexpr int MessageTimeoutMs = 5000;
@@ -72,45 +59,6 @@ constexpr int TrayRetryMs = 2000;
 // How long after losing activation a tray click still counts as one on the window in front.
 constexpr int TrayClickMs = 1500;
 
-#ifdef Q_OS_MACOS
-// Qt's macOS style fills the status bar with the palette's window colour, which on macOS 27 is
-// white, while the rest of the window shows AppKit's grey window background through Qt's
-// transparent view. This style leaves the background unpainted, so the status bar shows the
-// same grey, and draws only a thin separator line at the top.
-class StatusBarStyle : public QProxyStyle
-{
-public:
-    void drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter,
-                       const QWidget *widget) const override
-    {
-        if (element != PE_PanelStatusBar) {
-            QProxyStyle::drawPrimitive(element, option, painter, widget);
-            return;
-        }
-        const QRect rect = option->rect;
-        QColor line = option->palette.color(QPalette::WindowText);
-        line.setAlphaF(0.15f);
-        painter->fillRect(QRect(rect.left(), rect.top(), rect.width(), 1), line);
-    }
-};
-#endif
-
-#ifdef Q_OS_WIN
-// Whether `window` belongs to the taskbar or the notification area's overflow panel.
-bool isTaskbar(HWND window)
-{
-    if (!window)
-        return false;
-    wchar_t name[64] = {};
-    if (!GetClassNameW(GetAncestor(window, GA_ROOT), name, 64))
-        return false;
-    const QString className = QString::fromWCharArray(name);
-    return className == QLatin1String("Shell_TrayWnd")
-        || className == QLatin1String("Shell_SecondaryTrayWnd")
-        || className == QLatin1String("NotifyIconOverflowWindow")
-        || className == QLatin1String("TopLevelWindowForOverflowXamlIsland");
-}
-#endif
 constexpr int MaxFailuresShown = 10;
 
 QString warningMark()
@@ -230,13 +178,7 @@ MainWindow::MainWindow(Store *store, Monitor *monitor, QWidget *parent)
     m_splitter->setStretchFactor(1, 1);
     m_splitter->setSizes({200, 700});
     setCentralWidget(m_splitter);
-#ifdef Q_OS_MACOS
-    {
-        auto *style = new StatusBarStyle;
-        style->setParent(statusBar());
-        statusBar()->setStyle(style);
-    }
-#endif
+    Desktop::styleStatusBar(statusBar());
     m_busy->setToolTip(tr("Scanning or cleaning folders"));
     statusBar()->addPermanentWidget(m_busy);
     statusBar()->addPermanentWidget(m_summary);
@@ -496,9 +438,7 @@ void MainWindow::createActions()
         updateTip();
     }
 
-#ifdef Q_OS_MACOS
-    setUnifiedTitleAndToolBarOnMac(true);
-#endif
+    setUnifiedTitleAndToolBarOnMac(true);  // only macOS has a unified title and toolbar
 }
 
 void MainWindow::fillAddMenu(QMenu *menu)
@@ -844,15 +784,9 @@ void MainWindow::showAndFocus()
         showNormal();
     else
         show();
-#ifdef Q_OS_WIN
-    // The window stays on the desktop it was hidden from, or left on; bring it, and so the
-    // dialogs it owns, to the one the user is looking at.
-    WinDesktop::moveToCurrentDesktop(this);
-#elif defined(Q_OS_MACOS)
-    // The same for Spaces, from the next activation on: AppKit moves a window that is already
-    // on screen, and a hidden one shows on the active Space anyway.
-    MacApp::moveToActiveSpace(this);
-#endif
+    // The window stays on the desktop or Space it was hidden from, or left on; bring it, and so
+    // the dialogs it owns, to the one the user is looking at.
+    Desktop::moveToCurrentDesktop(this);
     raise();
     activateWindow();
     m_list->focusFirst();
@@ -860,20 +794,8 @@ void MainWindow::showAndFocus()
 
 void MainWindow::toggleVisible()
 {
-#ifdef Q_OS_WIN
-    // Qt's activation state can lag behind when another application took the foreground.
-    // Clicking the tray icon activates the taskbar before the click arrives, so the window also
-    // counts as in front when it lost activation to the taskbar.
-    const HWND foreground = GetForegroundWindow();
-    const bool lostToTaskbar = isTaskbar(foreground)
-        && (m_lostToTaskbar
-            || (m_deactivated.isValid() && m_deactivated.elapsed() < TrayClickMs));
-    // A window on another virtual desktop is never in front: the click brings it here.
-    const bool inFront = (foreground == reinterpret_cast<HWND>(winId()) || lostToTaskbar)
-        && WinDesktop::isOnCurrentDesktop(this);
-#else
-    const bool inFront = isActiveWindow();
-#endif
+    const bool inFront = Desktop::isInFront(
+        this, m_lostToTaskbar || (m_deactivated.isValid() && m_deactivated.elapsed() < TrayClickMs));
     if (isVisible() && !isMinimized() && inFront)
         hideWindow();
     else
@@ -925,9 +847,7 @@ void MainWindow::changeEvent(QEvent *event)
             m_lostToTaskbar = false;
         } else {
             m_deactivated.start();
-#ifdef Q_OS_WIN
-            m_lostToTaskbar = isTaskbar(GetForegroundWindow());
-#endif
+            m_lostToTaskbar = Desktop::foregroundIsTaskbar();
         }
     }
     QMainWindow::changeEvent(event);

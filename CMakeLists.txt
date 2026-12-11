@@ -87,6 +87,7 @@ qt_add_library(dac_ui STATIC
     src/ui/DetectDialog.h src/ui/DetectDialog.cpp
     src/ui/CleanableListView.h src/ui/CleanableListView.cpp
     src/ui/CleanChoice.h src/ui/CleanChoice.cpp
+    src/ui/Desktop.h
     src/ui/ExcludeDialog.h src/ui/ExcludeDialog.cpp
     src/ui/FolderDelegate.h src/ui/FolderDelegate.cpp
     src/ui/FolderDialog.h src/ui/FolderDialog.cpp
@@ -119,7 +120,7 @@ if(APPLE)
     enable_language(OBJCXX)
     target_sources(dac_ui PRIVATE
         src/ui/TrayIcon_mac.mm src/ui/LoginItem_mac.mm src/ui/MacApp.h src/ui/MacApp.mm
-        src/ui/Icons_mac.cpp src/ui/ItemCheckStyle_mac.cpp)
+        src/ui/Desktop_mac.cpp src/ui/Icons_mac.cpp src/ui/ItemCheckStyle_mac.cpp)
     set_source_files_properties(src/ui/TrayIcon_mac.mm src/ui/LoginItem_mac.mm src/ui/MacApp.mm
         PROPERTIES COMPILE_OPTIONS -fobjc-arc)
     target_link_libraries(dac_ui PUBLIC "-framework AppKit" "-framework ServiceManagement")
@@ -128,11 +129,11 @@ else()
         src/ui/ItemCheckStyle_none.cpp)
 endif()
 if(WIN32)
-    target_sources(dac_ui PRIVATE src/ui/LoginItem_win.cpp src/ui/WinDesktop.h
-        src/ui/WinDesktop.cpp)
+    target_sources(dac_ui PRIVATE src/ui/LoginItem_win.cpp src/ui/Desktop_win.cpp
+        src/ui/WinDesktop.h src/ui/WinDesktop.cpp)
     target_link_libraries(dac_ui PUBLIC Ole32 Dwmapi)
 elseif(NOT APPLE)
-    target_sources(dac_ui PRIVATE src/ui/LoginItem_none.cpp)
+    target_sources(dac_ui PRIVATE src/ui/LoginItem_none.cpp src/ui/Desktop_none.cpp)
 endif()
 
 qt_add_executable(dev-asset-cleaner WIN32 MACOSX_BUNDLE

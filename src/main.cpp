@@ -3,14 +3,9 @@
 #include "platform/SingleInstance.h"
 #include "ui/AppInfo.h"
 #include "ui/Icons.h"
+#include "ui/Desktop.h"
 #include "ui/LoginItem.h"
-#ifdef Q_OS_MACOS
-#include "ui/MacApp.h"
-#endif
 #include "ui/MainWindow.h"
-#ifdef Q_OS_WIN
-#include "ui/WinDesktop.h"
-#endif
 
 #include <QApplication>
 #include <QDateTime>
@@ -70,17 +65,11 @@ int main(int argc, char *argv[])
     MainWindow window(&store, &monitor);
     QObject::connect(&instance, &SingleInstance::showRequested, &window, &MainWindow::showAndFocus);
 
-#ifdef Q_OS_MACOS
     // Clicking the Dock icon while the window is hidden brings it back.
-    MacApp::whenReopened([&window] {
+    Desktop::setUpApplication([&window] {
         if (!window.isVisible())
             window.showAndFocus();
     });
-    MacApp::attachModalDialogs();
-#endif
-#ifdef Q_OS_WIN
-    WinDesktop::keepDialogsWithOwner();
-#endif
 
     // Starting at sign-in keeps the app in the tray until it is called. Windows passes
     // --hidden; macOS passes no arguments, so LoginItem reads it from the launch event.
