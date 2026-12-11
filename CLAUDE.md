@@ -215,13 +215,17 @@ work in the main checkout's working tree, which stays on `master`.
   CI sets). It reads notarytool's JSON status, prints Apple's log on failure and retries
   stapling. The release job builds a temporary keychain from the `release` environment's secrets and exports
   those variables. That job holds secrets: keep its actions pinned to commits.
-- `.github/workflows/build.yml` builds and tests on pushes to `master` and on pull requests,
-  except when only files the build does not read changed (`*.md`, `docs/`, `Taskfile.yml`,
-  `scripts/release-macos.sh` and a few dotfiles; the `changes` job lists them). Its
+- `.github/workflows/build.yml` is tiered CI: a pull request builds and tests on Windows
+  only, plus macOS when macOS's own files change (the `platforms` rule of its `changes` job) or
+  the pull request has the label `ci:full`; pushes to `master`, the merge queue and release tags
+  build both. A change to macOS-only blocks inside shared files (`Q_OS_MACOS`, `if(APPLE)`)
+  needs `ci:full`. Documentation and the paths in the `changes` job's `ignore` build nothing;
+  keep those rules in step with the tree. Its
   `changelog` job checks the `changelog.d/` fragments on pull requests. Its `ci` job passes
   when every other job passed or was skipped, and it is the only check that branch protection
   requires. Pull request runs are titled with the PR number. `release.yml` runs when a
-  tag `vX.Y.Z` (or `vX.Y.Z-rc.N`, a prerelease built as `X.Y.Z`) is pushed: it publishes the
+  tag `vX.Y.Z` (or `vX.Y.Z-rc.N`, a prerelease built as `X.Y.Z`) is pushed: it runs
+  `build.yml` on every platform, then publishes the
   GitHub release (unless it exists) with the version's `CHANGELOG.md` section as notes, builds
   with that version (`-DDAC_VERSION`) and attaches the Windows setup and the macOS disk image. The tag
   is the version; nothing in the tree is bumped for a release. Without `-DDAC_VERSION`,
