@@ -39,10 +39,8 @@ bool anchoredMatch(const QRegularExpression &re, const QString &text)
 // A link that must not be followed: a symbolic link, or a junction on Windows.
 bool isLink(const QFileInfo &info)
 {
-#ifdef Q_OS_WIN
     if (info.isJunction())
         return true;
-#endif
     return info.isSymbolicLink();
 }
 
