@@ -97,8 +97,8 @@ qt_add_library(dac_ui STATIC
     src/ui/GroupModel.h src/ui/GroupModel.cpp
     src/ui/Format.h
     src/ui/FreeSpaceDialog.h src/ui/FreeSpaceDialog.cpp
-    src/ui/Icons.h src/ui/Icons.cpp
-    src/ui/ItemCheckStyle.h src/ui/ItemCheckStyle.cpp
+    src/ui/Icons.h src/ui/Icons_p.h src/ui/Icons.cpp
+    src/ui/ItemCheckStyle.h
     src/ui/ItemsDialog.h src/ui/ItemsDialog.cpp
     src/ui/LoginItem.h
     src/ui/MainWindow.h src/ui/MainWindow.cpp
@@ -118,12 +118,14 @@ target_link_libraries(dac_ui PUBLIC dac_core Qt6::Widgets)
 if(APPLE)
     enable_language(OBJCXX)
     target_sources(dac_ui PRIVATE
-        src/ui/TrayIcon_mac.mm src/ui/LoginItem_mac.mm src/ui/MacApp.h src/ui/MacApp.mm)
+        src/ui/TrayIcon_mac.mm src/ui/LoginItem_mac.mm src/ui/MacApp.h src/ui/MacApp.mm
+        src/ui/Icons_mac.cpp src/ui/ItemCheckStyle_mac.cpp)
     set_source_files_properties(src/ui/TrayIcon_mac.mm src/ui/LoginItem_mac.mm src/ui/MacApp.mm
         PROPERTIES COMPILE_OPTIONS -fobjc-arc)
     target_link_libraries(dac_ui PUBLIC "-framework AppKit" "-framework ServiceManagement")
 else()
-    target_sources(dac_ui PRIVATE src/ui/TrayIcon.cpp)
+    target_sources(dac_ui PRIVATE src/ui/TrayIcon.cpp src/ui/Icons_none.cpp
+        src/ui/ItemCheckStyle_none.cpp)
 endif()
 if(WIN32)
     target_sources(dac_ui PRIVATE src/ui/LoginItem_win.cpp src/ui/WinDesktop.h

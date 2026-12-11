@@ -1,8 +1,8 @@
+// macOS: the check boxes of item views are drawn in code (see ItemCheckStyle.h).
+
 #include "ItemCheckStyle.h"
 
 #include <QAbstractItemView>
-
-#ifdef Q_OS_MACOS
 #include <QPainter>
 #include <QPainterPath>
 #include <QProxyStyle>
@@ -68,15 +68,10 @@ private:
     }
 };
 } // namespace
-#endif
 
 void ItemCheckStyle::apply(QAbstractItemView *view)
 {
-#ifdef Q_OS_MACOS
     auto *style = new Style;
     style->setParent(view);
     view->setStyle(style);
-#else
-    Q_UNUSED(view);
-#endif
 }
