@@ -205,13 +205,22 @@ work in the main checkout's working tree, which stays on `master`.
   CI sets). It reads notarytool's JSON status, prints Apple's log on failure and retries
   stapling. The release job builds a temporary keychain from the `release` environment's secrets and exports
   those variables. That job holds secrets: keep its actions pinned to commits.
-- `.github/workflows/build.yml` builds and tests on every push and pull request, except when
-  only documentation changed (`*.md` files and `docs/`). Its `ci` job passes when the build
-  passed or was skipped, and it is the only check that branch protection requires. Pull
-  request runs are titled with the PR number. `release.yml` runs when a
-  tag `vX.Y.Z` is pushed: it publishes the GitHub release (unless it exists), builds with that
-  version (`-DDAC_VERSION`) and attaches the Windows setup and the macOS disk image. The tag
-  is the version; nothing in the tree is bumped for a release. Without `-DDAC_VERSION`,
+- `.github/workflows/build.yml` is tiered CI: a pull request builds and tests on Windows
+  only, plus macOS when macOS's own files change (the `platforms` rule of its `changes` job) or
+  the pull request has the label `ci:full`; pushes to `master`, the merge queue and release tags
+  build both. Changes to macOS-only blocks inside shared files (`Q_OS_MACOS`, `if(APPLE)`) need
+  `ci:full`. Documentation and the paths in `ignore` build nothing; keep those rules in step
+  with the tree. Its `ci` job passes when every other job passed or was skipped, and it is the
+  only check that branch protection requires. Pull request runs are titled with the PR number.
+  `.github/personal-rules.yml` records the personal-rules setup; both workflows are the
+  project's own (`custom`). `release.yml` runs when a tag `vX.Y.Z` (or `vX.Y.Z-rc.N`, a
+  prerelease built as version X.Y.Z) is pushed: it runs `build.yml` on every platform, publishes
+  the GitHub release (unless it exists) with the version's `CHANGELOG.md` section as notes,
+  builds with that version (`-DDAC_VERSION`) and attaches the Windows setup and the macOS disk
+  image. The tag
+  is the version; nothing in the tree is bumped for a release, but a release merges the
+  `changelog.d/` fragments into `CHANGELOG.md` first. A change that users would notice adds a
+  fragment (`changelog.d/README.md`). Without `-DDAC_VERSION`,
   `CMakeLists.txt` takes the newest `vX.Y.Z` tag reachable from HEAD (0.0.0 without git or
   tags) and configures again when tags change. Help > About shows it.
 

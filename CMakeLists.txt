@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 
 # Release builds pass the tag's version, for example -DDAC_VERSION=1.2.0. Without it, the version
-# is the newest vX.Y.Z tag reachable from HEAD, or 0.0.0 when git or the tags are missing. CMake
-# configures again when a tag is added, so the version follows the tags.
+# is the newest vX.Y.Z (or vX.Y.Z-rc.N) tag reachable from HEAD, or 0.0.0 when git or the tags
+# are missing. CMake configures again when a tag is added, so the version follows the tags.
 set(DAC_VERSION "" CACHE STRING "dev-asset-cleaner version (major.minor.patch); empty takes it from git")
 set(dac_version "${DAC_VERSION}")
 if(dac_version STREQUAL "")
@@ -14,7 +14,7 @@ if(dac_version STREQUAL "")
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             OUTPUT_VARIABLE dac_git_tag OUTPUT_STRIP_TRAILING_WHITESPACE
             RESULT_VARIABLE dac_git_result ERROR_QUIET)
-        if(dac_git_result EQUAL 0 AND dac_git_tag MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)$")
+        if(dac_git_result EQUAL 0 AND dac_git_tag MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)(-rc\\.[0-9]+)?$")
             set(dac_version "${CMAKE_MATCH_1}")
         endif()
         execute_process(
