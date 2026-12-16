@@ -24,6 +24,7 @@ struct Settings
     // Root paths of the disks that freeAlert leaves out.
     QStringList freeAlertOffDisks;
     bool deleteDirectly = false;   // cleaning deletes for good instead of moving to the trash
+    bool checkForUpdates = true;   // look for a newer release once a day
 
     bool freeAlertOn(const QString &rootPath) const { return !freeAlertOffDisks.contains(rootPath); }
 

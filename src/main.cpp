@@ -6,6 +6,7 @@
 #include "ui/Desktop.h"
 #include "ui/LoginItem.h"
 #include "ui/MainWindow.h"
+#include "ui/UpdateNotifier.h"
 
 #include <QApplication>
 #include <QDateTime>
@@ -64,6 +65,13 @@ int main(int argc, char *argv[])
 
     MainWindow window(&store, &monitor);
     QObject::connect(&instance, &SingleInstance::showRequested, &window, &MainWindow::showAndFocus);
+
+    // New releases: at most once a day while the setting is on, and from Help > Check for updates.
+    // Made here, not in MainWindow, so the GUI tests never touch the network.
+    UpdateNotifier updates(&store, &window);
+    QObject::connect(&window, &MainWindow::checkForUpdatesRequested, &updates,
+                     &UpdateNotifier::checkNow);
+    updates.start();
 
     // Clicking the Dock icon while the window is hidden brings it back.
     Desktop::setUpApplication([&window] {

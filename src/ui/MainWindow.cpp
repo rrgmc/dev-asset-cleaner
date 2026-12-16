@@ -329,6 +329,10 @@ void MainWindow::createActions()
     settings->setMenuRole(QAction::PreferencesRole);
 
     QMenu *help = menuBar()->addMenu(tr("&Help"));
+    QAction *checkUpdates = help->addAction(tr("Check for &updates…"), this,
+                                            &MainWindow::checkForUpdatesRequested);
+    // macOS puts it in the application menu, under About.
+    checkUpdates->setMenuRole(QAction::ApplicationSpecificRole);
     QAction *about = help->addAction(tr("&About %1").arg(AppInfo::displayName()), this,
                                      &MainWindow::showAbout);
     about->setMenuRole(QAction::AboutRole);

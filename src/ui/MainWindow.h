@@ -58,6 +58,10 @@ public:
     // Asks before deleting; tests turn the question off.
     void setConfirmCleaning(bool confirm) { m_confirmCleaning = confirm; }
 
+signals:
+    // Help > Check for updates; main.cpp connects it to the UpdateNotifier.
+    void checkForUpdatesRequested();
+
 protected:
     void closeEvent(QCloseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
