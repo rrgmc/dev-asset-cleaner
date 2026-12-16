@@ -33,7 +33,7 @@ jobs:
   # `#ifdef Q_OS_MACOS` block, an `if(APPLE)` block in CMakeLists.txt) builds only Windows: give
   # such a pull request the label ci:full.
   changes:
-    uses: RangelReale/personal-ai-rules/.github/workflows/changes.yml@v0.12.0
+    uses: RangelReale/personal-ai-rules/.github/workflows/changes.yml@v0.15.0
     with:
       # No job reads these: the tools are EXCLUDE_FROM_ALL, and only the release runs
       # release-macos.sh.
@@ -105,7 +105,7 @@ jobs:
   changelog:
     needs: changes
     if: github.event_name == 'pull_request'
-    uses: RangelReale/personal-ai-rules/.github/workflows/changelog-check.yml@v0.12.0
+    uses: RangelReale/personal-ai-rules/.github/workflows/changelog-check.yml@v0.15.0
 
   # The one check that branch protection requires. It passes when every other job passed or was
   # skipped (a documentation-only change, the changelog check outside pull requests). A skipped

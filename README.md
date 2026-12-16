@@ -103,10 +103,10 @@ a Rust project is left alone. To add your own rules, open **Tools > Cleaner type
 
 See [BUILDING.md](BUILDING.md).
 
-## Author
-
-Rangel Reale (realerangel@gmail.com)
-
 ## License
 
 Dev Asset Cleaner is released under the [MIT License](LICENSE).
+
+## Author
+
+Rangel Reale (realerangel@gmail.com)
