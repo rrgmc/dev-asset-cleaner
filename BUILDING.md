@@ -27,7 +27,10 @@ and read the [README](README.md).
    sh scripts/setup.sh   # macOS
    ```
 
-2. Configure, build and test. Use the preset `windows` or `macos`.
+2. Configure, build and test. Use the preset `windows` or `macos`. The first configure
+   downloads the update-check module from
+   [personal-ai-shared](https://github.com/RangelReale/personal-ai-shared), so it needs the
+   network once.
 
    ```sh
    cmake --preset windows
@@ -159,4 +162,5 @@ To change the Qt version, edit the version at the top of both setup scripts and 
 
 The environment variable `DAC_DATA_FILE` points the app at another data file than your own.
 Set it to a scratch file to try a build without touching your folders and settings.
+`DAC_UPDATE_URL` points the update check at another URL or a local `update.json`.
 `task run` does this for you.

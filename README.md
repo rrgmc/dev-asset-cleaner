@@ -88,6 +88,8 @@ a Rust project is left alone. To add your own rules, open **Tools > Cleaner type
   dragging them.
 - **Start when I sign in.** Turn it on in Settings (macOS 13 and later). The app then starts
   hidden in the tray.
+- **New versions.** Once a day the app checks for a newer release and offers to download it.
+  Turn it off in Settings, or check now with **Help > Check for updates**.
 
 ## Good to know
 
@@ -98,6 +100,10 @@ a Rust project is left alone. To add your own rules, open **Tools > Cleaner type
   `%APPDATA%\dev-asset-cleaner\dev-asset-cleaner\dev-asset-cleaner.json` on Windows and
   `~/Library/Application Support/dev-asset-cleaner/dev-asset-cleaner/dev-asset-cleaner.json`
   on macOS.
+- The update check keeps the time of the last check and a skipped version with the window
+  position (the registry on Windows, `~/Library/Preferences` on macOS). It fetches
+  `https://github.com/rrgmc/dev-asset-cleaner/releases/latest/download/update.json`, which each
+  release attaches, and sends nothing about you.
 
 ## Building from source
 

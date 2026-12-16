@@ -125,11 +125,20 @@ work in the main checkout's working tree, which stays on `master`.
   notification comes when a level rises to the notify level or above while the window is
   hidden. A file without `cleanAlert` or `freeAlert` keeps a single old limit
   (`totalWarnBytes`, `freeWarnBytes`) as the Low level, except the old free space default.
+- `UpdateNotifier` (`src/ui`, created in `main.cpp` so the GUI tests never touch the network)
+  tells the user about a newer release: at most once a day while `Settings::checkForUpdates`
+  is on, and from Help > Check for updates. It uses personal-ai-shared's `shared::update_check`
+  (`FetchContent` at a tag in `CMakeLists.txt`; configuring needs the network once), which reads
+  the `update.json` that `release.yml` attaches; its contract is `spec/update-check/` in that
+  repository. The last check and a skipped version live in QSettings. `DAC_UPDATE_URL` points it
+  at another URL or a local file; to try a local checkout of the module, configure with
+  `-DFETCHCONTENT_SOURCE_DIR_PERSONAL_AI_SHARED=<folder>`. As in favdir.
 - `src/platform`: `SingleInstance`.
 - Libraries: `dac_core` (model and cleaning) and `dac_ui` (widgets), so tests can link them.
   `main.cpp` and `src/platform` belong only to the `dev-asset-cleaner` executable.
 - `tests`: `tst_store`, `tst_scanner` (builds folder trees in a temporary folder and cleans
-  them), and `tst_mainwindow`, which drives the window on the offscreen platform.
+  them), `tst_mainwindow`, which drives the window on the offscreen platform, and
+  `tst_updatenotifier`, which reads a local manifest through `DAC_UPDATE_URL`.
 
 ## Things to keep in mind
 
@@ -232,9 +241,12 @@ work in the main checkout's working tree, which stays on `master`.
   when every other job passed or was skipped, and it is the only check that branch protection
   requires. Pull request runs are titled with the PR number. `release.yml` runs when a
   tag `vX.Y.Z` (or `vX.Y.Z-rc.N`, a prerelease built as `X.Y.Z`) is pushed: it runs
-  `build.yml` on every platform, then publishes the
-  GitHub release (unless it exists) with the version's `CHANGELOG.md` section as notes, builds
-  with that version (`-DDAC_VERSION`) and attaches the Windows setup and the macOS disk image. The tag
+  `build.yml` on every platform, builds with that version (`-DDAC_VERSION`) the Windows setup
+  and the macOS disk image, then publishes the GitHub release through personal-ai-rules'
+  `release-publish.yml` with the version's `CHANGELOG.md` section as notes, both files, a
+  `SHA256SUMS.txt` and `update.json` (keys `windows-x86_64` and `macos`, set in
+  `update-assets`: renaming a file fails the release). An existing release gets its files
+  replaced. The tag
   is the version; nothing in the tree is bumped for a release. Without `-DDAC_VERSION`,
   `CMakeLists.txt` takes the newest `vX.Y.Z` tag reachable from HEAD (0.0.0 without git or
   tags) and configures again when tags change. Help > About shows it.
