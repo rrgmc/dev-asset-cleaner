@@ -4,6 +4,7 @@
 #include "Format.h"
 #include "Icons.h"
 #include "LoginItem.h"
+#include "model/TestMode.h"
 #include "SizeSpinBox.h"
 
 #include <QCheckBox>
@@ -170,6 +171,11 @@ SettingsDialog::SettingsDialog(const Settings &settings, bool trayAvailable, QWi
     // The OS holds this state, so read it each time rather than storing it in Settings.
     if (LoginItem::isSupported()) {
         m_startAtSignIn->setChecked(LoginItem::isEnabled());
+        // The sign-in entry starts the installed app: a test copy leaves it alone.
+        if (TestMode::isOn()) {
+            m_startAtSignIn->setEnabled(false);
+            m_startAtSignIn->setToolTip(tr("Set in the installed app, not in a test copy"));
+        }
         options->addRow(QString(), m_startAtSignIn);
     } else {
         m_startAtSignIn->hide();
