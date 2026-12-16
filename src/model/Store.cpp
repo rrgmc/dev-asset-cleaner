@@ -128,6 +128,8 @@ bool Store::load(QString *error)
     }
     m_settings.deleteDirectly =
         settings.value(QStringLiteral("deleteDirectly")).toBool(defaults.deleteDirectly);
+    m_settings.checkForUpdates =
+        settings.value(QStringLiteral("checkForUpdates")).toBool(defaults.checkForUpdates);
 
     const QJsonArray types = root.value(QStringLiteral("types")).toArray();
     for (CleanerType t : cleanerTypesFromJson(types)) {
@@ -214,6 +216,7 @@ bool Store::save(QString *error)
              {QStringLiteral("freeAlertOffDisks"),
               QJsonArray::fromStringList(m_settings.freeAlertOffDisks)},
              {QStringLiteral("deleteDirectly"), m_settings.deleteDirectly},
+             {QStringLiteral("checkForUpdates"), m_settings.checkForUpdates},
          }},
         {QStringLiteral("types"), cleanerTypesToJson(m_customTypes)},
         {QStringLiteral("groups"), groups},

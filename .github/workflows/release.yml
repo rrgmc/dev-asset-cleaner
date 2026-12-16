@@ -1,10 +1,11 @@
 name: release
 
 # Pushing a tag vX.Y.Z (or X.Y.Z, or vX.Y.Z-rc.N for a prerelease) runs the full CI (build.yml,
-# every platform) on the tag, publishes a GitHub release for it, builds and tests dev-asset-cleaner,
-# then attaches the Windows setup and the notarised macOS disk image to the release. To redo it
-# for an existing tag, run the workflow by hand with the tag: the code comes from the tag, this
-# file from the branch it runs on.
+# every platform) on the tag, builds and tests dev-asset-cleaner, makes the Windows setup and the
+# notarised macOS disk image, then publishes the GitHub release with both attached, plus a
+# SHA256SUMS.txt and update.json. Nothing is published unless both builds succeed. To redo it for
+# an existing tag, run the workflow by hand with the tag: the code comes from the tag, this file
+# from the branch it runs on, and the files of an existing release are replaced.
 #
 # The macOS app is signed with a Developer ID certificate and notarised by Apple, with these
 # secrets of the "release" environment:
@@ -30,7 +31,7 @@ env:
   TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # Every platform must pass CI before the release is published.
@@ -39,15 +40,15 @@ jobs:
       contents: read
     uses: ./.github/workflows/build.yml
 
-  # Checks the tag and publishes its release, unless one exists already. A release published
-  # with the workflow's token does not start other workflows, so this does not run twice.
-  # A tag vX.Y.Z-rc.N publishes a prerelease. The build takes only X.Y.Z, because CMake's
-  # project(VERSION) accepts numbers alone; the release title keeps the full version.
+  # Checks the tag. A tag vX.Y.Z-rc.N publishes a prerelease. The build takes only X.Y.Z,
+  # because CMake's project(VERSION) accepts numbers alone; the release keeps the full version.
   release:
     needs: ci
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      full: ${{ steps.version.outputs.full }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
 
     steps:
       - name: Version from tag
@@ -64,42 +65,6 @@ jobs:
             echo "full=$full"
             echo "prerelease=$([ -n "${BASH_REMATCH[2]}" ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
-
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
-          sparse-checkout: CHANGELOG.md
-          sparse-checkout-cone-mode: false
-
-      # The notes are the version's "## [X.Y.Z]" section of CHANGELOG.md, else GitHub's
-      # generated notes.
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          FULL: ${{ steps.version.outputs.full }}
-          PRERELEASE: ${{ steps.version.outputs.prerelease }}
-        run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "Release $TAG exists already"
-            exit 0
-          fi
-          notes="$RUNNER_TEMP/notes.md"
-          : > "$notes"
-          if [ -f CHANGELOG.md ]; then
-            awk -v v="$FULL" '
-              /^## / { if (found) exit; if (index($0, "[" v "]")) { found = 1; next } }
-              found { print }
-            ' CHANGELOG.md | sed -e '/./,$!d' > "$notes"
-          fi
-          args=(--verify-tag --title "Dev Asset Cleaner $FULL")
-          if [ -s "$notes" ]; then
-            args+=(--notes-file "$notes")
-          else
-            args+=(--generate-notes)
-          fi
-          if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
-          gh release create "$TAG" "${args[@]}"
 
   windows-setup:
     needs: release
@@ -142,13 +107,13 @@ jobs:
         working-directory: build/windows-ninja
         run: cpack -C Release
 
-      - name: Attach setup to the release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload "$TAG" \
-            "build/windows-ninja/dev-asset-cleaner-${{ needs.release.outputs.version }}-win64.exe" --clobber
+      # The publish job attaches the release-* artifacts of this run.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: build/windows-ninja/dev-asset-cleaner-${{ needs.release.outputs.version }}-win64.exe
+          if-no-files-found: error
+          retention-days: 7
 
   macos-dmg:
     needs: release
@@ -217,15 +182,36 @@ jobs:
       - name: Build, test, sign and notarise
         run: bash scripts/release-macos.sh "${{ needs.release.outputs.version }}"
 
-      - name: Attach disk image to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload "$TAG" \
-            "build/macos-release/dev-asset-cleaner-${{ needs.release.outputs.version }}-macos.dmg" --clobber
+      # The publish job attaches the release-* artifacts of this run.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          path: build/macos-release/dev-asset-cleaner-${{ needs.release.outputs.version }}-macos.dmg
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Remove the signing keychain and key
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/notary.p8"
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+
+  # Publishes the release (notes from the version's CHANGELOG.md section, else generated) with
+  # both files, a SHA256SUMS.txt and update.json, or replaces the files of a release that exists.
+  # update.json tells installed copies about the new version (Help > Check for updates); its
+  # download keys are set explicitly, so renaming a file fails the release instead of silently
+  # dropping a platform.
+  publish:
+    needs: [release, windows-setup, macos-dmg]
+    permissions:
+      contents: write
+    uses: RangelReale/personal-ai-rules/.github/workflows/release-publish.yml@v0.15.0
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+      version: ${{ needs.release.outputs.full }}
+      prerelease: ${{ needs.release.outputs.prerelease }}
+      title: Dev Asset Cleaner ${{ needs.release.outputs.full }}
+      update-manifest: true
+      update-assets: |
+        windows-x86_64 dev-asset-cleaner-*-win64.exe
+        macos dev-asset-cleaner-*-macos.dmg

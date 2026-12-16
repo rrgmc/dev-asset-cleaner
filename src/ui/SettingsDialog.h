@@ -65,6 +65,7 @@ private:
     QCheckBox *m_closeToTray;
     QCheckBox *m_startAtSignIn;
     QCheckBox *m_deleteDirectly;
+    QCheckBox *m_checkForUpdates;
     QSpinBox *m_rescan;
     AlertEditor *m_cleanAlert;
     AlertEditor *m_freeAlert;

@@ -58,6 +58,18 @@ endif()
 find_package(Qt6 6.10 REQUIRED COMPONENTS Widgets Concurrent Network Test)
 qt_standard_project_setup()
 
+# Shared code from personal-ai-shared: only the update-check module (shared::update_check), which
+# reads the update.json each release attaches. To try a local checkout of it, configure with
+# -DFETCHCONTENT_SOURCE_DIR_PERSONAL_AI_SHARED=<its folder>.
+include(FetchContent)
+set(PAS_BUILD_UPDATE_CHECK ON)
+FetchContent_Declare(personal_ai_shared
+    GIT_REPOSITORY https://github.com/RangelReale/personal-ai-shared.git
+    GIT_TAG v0.3.0
+    GIT_SHALLOW TRUE
+    SOURCE_SUBDIR cpp)
+FetchContent_MakeAvailable(personal_ai_shared)
+
 # Model, scanning and cleaning, shared by the app and the tests.
 qt_add_library(dac_core STATIC
     src/model/Alert.h src/model/Alert.cpp
@@ -113,9 +125,10 @@ qt_add_library(dac_ui STATIC
     src/ui/SystemFoldersDialog.h src/ui/SystemFoldersDialog.cpp
     src/ui/TrayIcon.h
     src/ui/TypesDialog.h src/ui/TypesDialog.cpp
+    src/ui/UpdateNotifier.h src/ui/UpdateNotifier.cpp
     src/ui/UsagePanel.h src/ui/UsagePanel.cpp
 )
-target_link_libraries(dac_ui PUBLIC dac_core Qt6::Widgets)
+target_link_libraries(dac_ui PUBLIC dac_core Qt6::Widgets shared::update_check)
 if(APPLE)
     enable_language(OBJCXX)
     target_sources(dac_ui PRIVATE
@@ -194,7 +207,7 @@ endif()
 
 enable_testing()
 
-foreach(test_name tst_store tst_scanner tst_mainwindow)
+foreach(test_name tst_store tst_scanner tst_mainwindow tst_updatenotifier)
     qt_add_executable(${test_name} tests/${test_name}.cpp)
     target_link_libraries(${test_name} PRIVATE dac_ui Qt6::Test)
     # TAP: the plain-text logger prints nothing when stdout is a pipe on Windows.

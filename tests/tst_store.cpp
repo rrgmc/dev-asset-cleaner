@@ -152,6 +152,7 @@ private slots:
         settings.cleanAlert = Alert{{99'000'000'000LL, 120'000'000'000LL, 0}, Severity::None};
         settings.freeAlertOffDisks = {QStringLiteral("/mnt/backup")};
         settings.deleteDirectly = true;
+        settings.checkForUpdates = false;
 
         Folder other;
         other.name = QStringLiteral("Cache");

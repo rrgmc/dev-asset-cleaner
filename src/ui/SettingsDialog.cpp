@@ -121,6 +121,7 @@ SettingsDialog::SettingsDialog(const Settings &settings, bool trayAvailable, QWi
     , m_deleteDirectly(new QCheckBox(
           tr("Cleaning &deletes directly instead of moving to the %1").arg(CleanChoice::trashName()),
           this))
+    , m_checkForUpdates(new QCheckBox(tr("Check for &updates once a day"), this))
     , m_rescan(new QSpinBox(this))
     , m_cleanAlert(new AlertEditor(tr("Space to clean in all folders"), settings.cleanAlert,
                                    Alert::Direction::Above, this))
@@ -174,6 +175,9 @@ SettingsDialog::SettingsDialog(const Settings &settings, bool trayAvailable, QWi
         m_startAtSignIn->hide();
     }
 
+    m_checkForUpdates->setChecked(settings.checkForUpdates);
+    options->addRow(QString(), m_checkForUpdates);
+
     m_buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(m_buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(m_buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -204,6 +208,7 @@ Settings SettingsDialog::settings() const
     s.cleanAlert = m_cleanAlert->alert();
     s.freeAlert = m_freeAlert->alert();
     s.deleteDirectly = m_deleteDirectly->isChecked();
+    s.checkForUpdates = m_checkForUpdates->isChecked();
     return s;
 }
 
