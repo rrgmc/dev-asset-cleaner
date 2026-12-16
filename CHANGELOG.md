@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-16
+
+### Added
+
+- The app tells you when a newer version is released, at most once a day, and offers to
+  download it. Turn it off in Settings, or check now with Help > Check for updates.
+
 ## [1.5.0] - 2026-11-26
 
 ### Changed
