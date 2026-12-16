@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-16
+
+### Added
+
+- Test mode: `dev-asset-cleaner --data <folder>` runs a copy beside the installed app, with its
+  own data and settings in that folder, "test" and the folder in its title and tray, and no
+  change to starting at sign-in.
+
 ## [1.6.0] - 2026-12-16
 
 ### Added
