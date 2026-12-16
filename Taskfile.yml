@@ -52,12 +52,10 @@ tasks:
       - ctest --preset {{.PRESET}}
 
   run:
-    desc: Build and start dev-asset-cleaner with a scratch data file in the build folder
+    desc: Build and start a test copy of dev-asset-cleaner (--data), beside the installed one, its data in the build folder
     deps: [build]
-    env:
-      DAC_DATA_FILE: '{{.ROOT_DIR}}/{{.BUILD_DIR}}/scratch-data.json'
     cmds:
-      - '"{{.APP}}"'
+      - '"{{.APP}}" --data "{{.ROOT_DIR}}/{{.BUILD_DIR}}/scratch"'
 
   run-prod:
     desc: Build and start dev-asset-cleaner with your real data file (only shows the app if it already runs)

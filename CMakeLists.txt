@@ -77,6 +77,7 @@ qt_add_library(dac_core STATIC
     src/model/Folder.h src/model/Folder.cpp
     src/model/Group.h
     src/model/Store.h src/model/Store.cpp
+    src/model/TestMode.h src/model/TestMode.cpp
     src/clean/KnownCaches.h src/clean/KnownCaches.cpp
     src/clean/Monitor.h src/clean/Monitor.cpp
     src/clean/Scanner.h src/clean/Scanner.cpp
@@ -207,7 +208,7 @@ endif()
 
 enable_testing()
 
-foreach(test_name tst_store tst_scanner tst_mainwindow tst_updatenotifier)
+foreach(test_name tst_store tst_scanner tst_mainwindow tst_testmode tst_updatenotifier)
     qt_add_executable(${test_name} tests/${test_name}.cpp)
     target_link_libraries(${test_name} PRIVATE dac_ui Qt6::Test)
     # TAP: the plain-text logger prints nothing when stdout is a pipe on Windows.

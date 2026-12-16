@@ -160,7 +160,9 @@ To change the Qt version, edit the version at the top of both setup scripts and 
 
 ## Trying a build without your data
 
-The environment variable `DAC_DATA_FILE` points the app at another data file than your own.
-Set it to a scratch file to try a build without touching your folders and settings.
+`dev-asset-cleaner --data <folder>` runs a test copy beside the installed app: its data
+(`dev-asset-cleaner.json`) and its settings (window position, sorting, update checks, in an INI
+file) live in `<folder>`, its window title and tray say `Dev Asset Cleaner (test: <folder>)`, and
+it leaves "Start at sign-in" alone. The environment variable `DAC_DATA_FILE` alone does the same,
+with that file's folder. `task run` starts a test copy with its data in the build folder.
 `DAC_UPDATE_URL` points the update check at another URL or a local `update.json`.
-`task run` does this for you.

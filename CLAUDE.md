@@ -44,8 +44,9 @@ work in the main checkout's working tree, which stays on `master`.
   `QT_QPA_PLATFORM=offscreen`, `QT_PLUGIN_PATH` and `PATH`. Tests log in TAP (`-o -,tap`)
   because Qt Test's plain-text logger prints nothing to a pipe on Windows.
 - Starting the app while another instance runs only tells that instance to show itself
-  (`SingleInstance`). To try a build without touching the user's data, set `DAC_DATA_FILE` to a
-  scratch file. Never point a test or a trial run at a real folder as a Whole folder: it
+  (`SingleInstance`). Try a build in the real app with `task run` or
+  `dev-asset-cleaner --data <folder>`: a test copy that runs beside the installed app, with its
+  own data and settings. Never stop the installed one. Never point a test or a trial run at a real folder as a Whole folder: it
   deletes everything in it.
 
 ## Layout

@@ -16,6 +16,7 @@
 #include "ItemsDialog.h"
 #include "CleanDetailsDialog.h"
 #include "LoginItem.h"
+#include "model/TestMode.h"
 #include "SettingsDialog.h"
 #include "Spinner.h"
 #include "TrayIcon.h"
@@ -80,7 +81,7 @@ MainWindow::MainWindow(Store *store, Monitor *monitor, QWidget *parent)
     , m_lowSpace(new QLabel(this))
     , m_busy(new SpinnerWidget(this))
 {
-    setWindowTitle(AppInfo::displayName());
+    setWindowTitle(TestMode::appTitle(AppInfo::displayName()));
     setWindowIcon(Icons::appIcon());
     resize(900, 560);
 
@@ -470,7 +471,7 @@ void MainWindow::createTray()
         return;
     }
     m_trayMenu = new QMenu(this);
-    m_tray = new TrayIcon(Icons::trayIcon(), AppInfo::displayName(), m_trayMenu, this);
+    m_tray = new TrayIcon(Icons::trayIcon(), TestMode::appTitle(AppInfo::displayName()), m_trayMenu, this);
     connect(m_tray, &TrayIcon::triggered, this, &MainWindow::toggleVisible);
     updateTray();
     // Started hidden at sign-in: the app lives only in the tray. Checked once main() has had
@@ -598,7 +599,7 @@ void MainWindow::updateTray()
     }
     if (!m_store->folders().isEmpty() || submenus)
         m_trayMenu->addSeparator();
-    QStringList tipLines{AppInfo::displayName()};
+    QStringList tipLines{TestMode::appTitle(AppInfo::displayName())};
     tipLines.append(tr("Folders: %1 to clean").arg(Format::bytes(m_monitor->cleanableBytes())));
     if (m_monitor->warningCleanableBytes() != m_monitor->cleanableBytes()) {
         tipLines.append(tr("In warnings: %1 to clean")
@@ -1354,7 +1355,8 @@ void MainWindow::editSettings()
         return;
     m_store->setSettings(dialog.settings());
 
-    if (!LoginItem::isSupported() || dialog.startAtSignIn() == LoginItem::isEnabled())
+    // A test copy leaves the installed app's sign-in entry alone.
+    if (!LoginItem::isSupported() || TestMode::isOn() || dialog.startAtSignIn() == LoginItem::isEnabled())
         return;
     QString error;
     if (!LoginItem::setEnabled(dialog.startAtSignIn(), &error)) {
