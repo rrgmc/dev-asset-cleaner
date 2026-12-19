@@ -4,6 +4,8 @@ Programming tools leave large folders behind: Rust's `target`, `node_modules`, C
 folders, package caches. Dev Asset Cleaner keeps track of how much space they take and frees it
 with one click. It runs on Windows and macOS.
 
+Website and downloads: <https://rrgmc.github.io/dev-asset-cleaner/>
+
 ![The Dev Asset Cleaner window on macOS](docs/screenshot-macos.png)
 
 ![The Dev Asset Cleaner window on Windows](docs/screenshot.png)

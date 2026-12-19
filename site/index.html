@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dev Asset Cleaner: get your disk back from build folders</title>
+<meta name="description" content="Dev Asset Cleaner is a desktop app for Windows and macOS that tracks the space build outputs, dependencies and tool caches take, and cleans them when you say so.">
+<meta property="og:title" content="Dev Asset Cleaner">
+<meta property="og:description" content="Get your disk back from build folders. A free desktop app for Windows and macOS.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rrgmc.github.io/dev-asset-cleaner/">
+<meta property="og:image" content="https://rrgmc.github.io/dev-asset-cleaner/screenshot.png">
+<link rel="canonical" href="https://rrgmc.github.io/dev-asset-cleaner/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --alt: #fdf1ec; --ink: #2b130c; --muted: #6f5048; --line: #efd8cf;
+    --link: #ad3f25; --hero: #e76f51; --hero-ink: #260e07; --btn: #260e07; --btn-ink: #ffffff;
+    --gone: #fbd9cd;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c110d; --alt: #271812; --ink: #f8ebe5; --muted: #c9aca2; --line: #47302a;
+      --link: #f79b82; --hero: #7a2f1f; --hero-ink: #fff4ec; --btn: #fff4ec; --btn-ink: #3a140b;
+      --gone: #5c281b;
+    }
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  }
+  a { color: var(--link); }
+  :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; border-radius: 4px; }
+  code { font: 0.9em/1.5 ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  h1, h2 { line-height: 1.08; letter-spacing: -0.025em; text-wrap: balance; margin: 0; }
+  h1 { font-size: clamp(2.3rem, 6vw, 3.9rem); font-weight: 800; max-width: 15em; }
+  h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); font-weight: 750; }
+  h3 { margin: 0 0 4px; font-size: 1.08rem; line-height: 1.35; }
+  p { margin: 0; }
+  .sub { color: var(--muted); margin-top: 12px; max-width: 42em; }
+
+  .hero { background: var(--hero); color: var(--hero-ink); }
+  .hero a { color: inherit; }
+  header { display: flex; align-items: center; gap: 22px; min-height: 68px; }
+  header a { text-decoration: none; padding: 10px 0; }
+  header a:hover { text-decoration: underline; }
+  header .brand { font-weight: 700; font-size: 1.1rem; margin-right: auto; }
+  .lead { font-size: 1.18rem; max-width: 37em; margin: 20px 0 28px; }
+  .intro { padding: 48px 0 40px; }
+  .downloads { display: flex; flex-wrap: wrap; gap: 12px; }
+  .hero .btn {
+    padding: 12px 22px; border-radius: 10px; border: 2px solid var(--btn);
+    font-weight: 650; line-height: 1.3; text-decoration: none;
+  }
+  .hero .btn.primary { background: var(--btn); color: var(--btn-ink); }
+  .hero .btn:hover { text-decoration: underline; }
+  .btn small { display: block; font-weight: 400; font-size: 0.82rem; }
+  #release-note { margin-top: 14px; font-size: 0.94rem; }
+
+  /* The screenshot hangs over the edge of the hero. */
+  .shot { margin-top: -1px; background: linear-gradient(var(--hero) 62%, var(--bg) 62%); }
+  .shot .wrap { max-width: 950px; }
+  .shot img { display: block; width: 100%; height: auto; border-radius: 10px; filter: drop-shadow(0 14px 24px rgb(38 14 7 / 35%)); }
+  .shot img[hidden] { display: none; }
+  .shots { display: flex; justify-content: center; gap: 8px; padding-top: 24px; }
+  .shots button {
+    font: inherit; font-size: 0.94rem; min-height: 44px; padding: 0 18px; cursor: pointer;
+    border: 1px solid transparent; border-radius: 10px; background: none; color: var(--muted);
+  }
+  .shots button[aria-pressed="true"] { border-color: var(--line); background: var(--alt); color: var(--ink); font-weight: 600; }
+
+  section { padding: 76px 0; }
+  .alt { background: var(--alt); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
+
+  .tree { list-style: none; margin: 0; padding: 0; }
+  .tree li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 12px; border-radius: 6px; }
+  .tree .in { margin-left: 26px; }
+  .tree .gone { background: var(--gone); font-weight: 600; }
+  .tree span { white-space: nowrap; font-size: 0.92rem; }
+  .tree li:not(.gone) span { color: var(--muted); }
+  .note { color: var(--muted); font-size: 0.92rem; margin-top: 16px; }
+
+  .list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 56px; margin-top: 32px; }
+  .list > div { border-top: 1px solid var(--line); padding: 18px 0 22px; }
+  .list p { color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 32px; }
+  th, td { text-align: left; vertical-align: top; padding: 11px 24px 11px 0; border-top: 1px solid var(--line); }
+  thead th { border: 0; color: var(--muted); font-weight: 500; }
+  tbody th { font-weight: 650; }
+
+  ol { margin: 10px 0 0; padding-left: 1.3em; }
+  li + li { margin-top: 6px; }
+  .tree li + li { margin-top: 2px; }
+  .install { align-items: start; margin-top: 32px; }
+
+  footer { border-top: 1px solid var(--line); padding: 28px 0 44px; color: var(--muted); }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 26px; }
+  footer span { margin-right: auto; }
+
+  @media (max-width: 760px) {
+    .two, .list { grid-template-columns: 1fr; gap: 32px; }
+    .list { gap: 0; }
+    section { padding: 52px 0; }
+    .intro { padding-top: 28px; }
+    header a:not(.brand):not(.gh) { display: none; }
+    thead { display: none; }
+    tr { display: block; border-top: 1px solid var(--line); padding: 12px 0; }
+    tbody th, td { display: block; border: 0; padding: 0; }
+    td:last-child { color: var(--muted); }
+    td:last-child::before { content: "Next to: "; }
+  }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="wrap">
+    <header>
+      <a class="brand" href="#">Dev Asset Cleaner</a>
+      <a href="#safety">Safety</a>
+      <a href="#projects">Projects</a>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a class="gh" href="https://github.com/rrgmc/dev-asset-cleaner">GitHub</a>
+    </header>
+    <div class="intro">
+      <h1>Get your disk back from build folders</h1>
+      <p class="lead">Rust's <code>target</code>, <code>node_modules</code>, CMake builds and package
+        caches pile up quietly. Dev Asset Cleaner shows how much space they take in the folders you
+        choose, and cleans them with one button.</p>
+      <div class="downloads">
+        <a class="btn primary" id="dl-win" href="https://github.com/rrgmc/dev-asset-cleaner/releases/latest">Download for Windows<small>64-bit installer</small></a>
+        <a class="btn" id="dl-mac" href="https://github.com/rrgmc/dev-asset-cleaner/releases/latest">Download for macOS<small>Apple silicon and Intel</small></a>
+      </div>
+      <p id="release-note">Free and open source, under the MIT License.</p>
+    </div>
+  </div>
+</div>
+
+<main>
+<div class="shot">
+  <div class="wrap">
+    <img id="shot-win" src="screenshot.png" width="902" height="502"
+         alt="The Dev Asset Cleaner window on Windows: groups on the left, and folders on the right with the space each would free and a Clean button">
+    <img id="shot-mac" src="screenshot-macos.png" width="2110" height="1004" hidden
+         alt="The Dev Asset Cleaner window on macOS: groups on the left, and folders on the right with the space each would free and a Clean button">
+    <div class="shots" role="group" aria-label="Screenshot">
+      <button type="button" aria-pressed="true" data-shot="shot-win">Windows</button>
+      <button type="button" aria-pressed="false" data-shot="shot-mac">macOS</button>
+    </div>
+  </div>
+</div>
+
+<section>
+  <div class="wrap two">
+    <div>
+      <h2>It looks for the project, not just the folder name</h2>
+      <p class="sub">A <code>target</code> folder goes only when there is a <code>Cargo.toml</code>
+        or <code>pom.xml</code> beside it. One that happens to share the name is left alone, and so
+        are your source files.</p>
+      <p class="sub">Point the app at a folder of projects and it finds the kinds of project inside,
+        shows how much each would free, and lets you pick which to clean.</p>
+    </div>
+    <div>
+      <ul class="tree">
+        <li><code>Projects/</code></li>
+        <li class="in"><code>parser/Cargo.toml</code><span>stays</span></li>
+        <li class="in"><code>parser/src/</code><span>stays</span></li>
+        <li class="in gone"><code>parser/target/</code><span>cleaned, 6.2 GB</span></li>
+        <li class="in"><code>blog/package.json</code><span>stays</span></li>
+        <li class="in gone"><code>blog/node_modules/</code><span>cleaned, 840 MB</span></li>
+        <li class="in"><code>archery/target/</code><span>stays, not a project</span></li>
+      </ul>
+      <p class="note">An example, with made-up projects and sizes.</p>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="safety">
+  <div class="wrap">
+    <h2>Careful with your files</h2>
+    <div class="list">
+      <div><h3>It asks first</h3><p>Before cleaning a folder of projects, <b>Show items</b> lists everything that will be removed.</p></div>
+      <div><h3>You can undo it</h3><p>Items go to the Recycle Bin or Trash, and the space is freed when you empty it. Hold Shift to delete at once, or make that the default in Settings.</p></div>
+      <div><h3>It scans again before it deletes</h3><p>Cleaning never works from an old result, and never follows symbolic links or junctions.</p></div>
+      <div><h3>Some folders are off limits</h3><p>It refuses to empty a drive's root, your home folder or any folder above it. Exclude a project and it stays untouched.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="projects">
+  <div class="wrap">
+    <h2>Projects it recognises</h2>
+    <p class="sub">At any depth inside the folder you add. For anything else, write your own rules in
+      <b>Tools &gt; Cleaner types</b>.</p>
+    <table>
+      <thead><tr><th scope="col">Project</th><th scope="col">What it cleans</th><th scope="col">Only next to</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Rust</th><td><code>target</code></td><td><code>Cargo.toml</code></td></tr>
+        <tr><th scope="row">C and C++ (CMake)</th><td><code>build</code>, <code>build-*</code>, <code>cmake-build-*</code>, <code>out</code></td><td><code>CMakeLists.txt</code></td></tr>
+        <tr><th scope="row">JavaScript and TypeScript</th><td><code>node_modules</code>, <code>.next</code>, <code>.nuxt</code>, <code>.turbo</code>, <code>.parcel-cache</code>, <code>.svelte-kit</code></td><td><code>package.json</code></td></tr>
+        <tr><th scope="row">Python environments</th><td><code>.venv</code>, <code>venv</code>, <code>.tox</code></td><td><code>pyproject.toml</code>, <code>requirements*.txt</code> and similar</td></tr>
+        <tr><th scope="row">Python caches</th><td><code>__pycache__</code>, <code>.pytest_cache</code>, <code>.mypy_cache</code>, <code>.ruff_cache</code></td><td>anything, as only Python tools use these names</td></tr>
+        <tr><th scope="row">Java and Kotlin</th><td><code>build</code>, <code>.gradle</code>, <code>target</code></td><td>Gradle build files, or <code>pom.xml</code> for <code>target</code></td></tr>
+        <tr><th scope="row">.NET</th><td><code>bin</code>, <code>obj</code></td><td><code>*.csproj</code>, <code>*.fsproj</code>, <code>*.vbproj</code></td></tr>
+        <tr><th scope="row">Go</th><td><code>bin</code></td><td><code>go.mod</code></td></tr>
+        <tr><th scope="row">Swift</th><td><code>.build</code></td><td><code>Package.swift</code></td></tr>
+        <tr><th scope="row">Dart and Flutter</th><td><code>build</code>, <code>.dart_tool</code></td><td><code>pubspec.yaml</code></td></tr>
+        <tr><th scope="row">Zig</th><td><code>.zig-cache</code>, <code>zig-cache</code>, <code>zig-out</code></td><td><code>build.zig</code></td></tr>
+        <tr><th scope="row">Haskell</th><td><code>.stack-work</code>, <code>dist-newstyle</code></td><td><code>stack.yaml</code>, <code>*.cabal</code>, <code>cabal.project</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="alt" id="features">
+  <div class="wrap">
+    <h2>Keeps watch from the tray</h2>
+    <p class="sub">Close the window and it stays in the system tray, or the menu bar on macOS, and
+      scans your folders again every 30 minutes.</p>
+    <div class="list">
+      <div><h3>Warnings before the disk fills up</h3><p>Set three levels each for the space to clean and the free space on your disks. The tray icon shows the level, and a notification tells you when it rises.</p></div>
+      <div><h3>Tool and system caches</h3><p>It offers the npm, Go, Gradle and other caches it finds on your computer, and system folders that are safe to empty, such as the Recycle Bin or Trash.</p></div>
+      <div><h3>One project at a time</h3><p><b>Clean subfolders</b> lists each project in a folder of projects, with its own Clean button.</p></div>
+      <div><h3>Groups</h3><p>Sort folders into groups, then see and clean several of them together. Order them by name, by space to clean or by hand.</p></div>
+      <div><h3>Starts when you sign in</h3><p>Optional, and hidden in the tray. On macOS it needs version 13 or later.</p></div>
+      <div><h3>Keeps to itself</h3><p>Your settings stay in a file on your computer. The app goes online only to check for a new version once a day, sends nothing about you, and lets you turn that off.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Install</h2>
+    <p class="sub">Every version is on the <a href="https://github.com/rrgmc/dev-asset-cleaner/releases">releases page</a>.
+      To build it yourself, see <a href="https://github.com/rrgmc/dev-asset-cleaner/blob/master/BUILDING.md">Building</a>.</p>
+    <div class="two install">
+      <div>
+        <h3>Windows</h3>
+        <ol>
+          <li>Run <code>dev-asset-cleaner-&lt;version&gt;-win64.exe</code>.</li>
+          <li>On its last page, choose whether to start the app when you sign in.</li>
+        </ol>
+      </div>
+      <div>
+        <h3>macOS</h3>
+        <ol>
+          <li>Open <code>dev-asset-cleaner-&lt;version&gt;-macos.dmg</code>.</li>
+          <li>Drag the app onto the Applications folder.</li>
+          <li>To let it read the Trash, give it Full Disk Access in System Settings.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Dev Asset Cleaner by Rangel Reale</span>
+    <a href="https://github.com/rrgmc/dev-asset-cleaner">Source</a>
+    <a href="https://github.com/rrgmc/dev-asset-cleaner/blob/master/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/rrgmc/dev-asset-cleaner/issues">Issues</a>
+    <a href="https://github.com/rrgmc/dev-asset-cleaner/blob/master/LICENSE">MIT License</a>
+  </div>
+</footer>
+
+<script>
+  // Screenshot switcher.
+  const buttons = document.querySelectorAll('.shots button');
+  function showShot(id) {
+    buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.shot === id)));
+    document.querySelectorAll('.shot img').forEach(img => { img.hidden = img.id !== id; });
+  }
+  buttons.forEach(b => b.addEventListener('click', () => showShot(b.dataset.shot)));
+
+  // On a Mac, show the macOS screenshot and put its download first.
+  const win = document.getElementById('dl-win'), mac = document.getElementById('dl-mac');
+  if (/Mac/.test(navigator.platform || navigator.userAgent)) {
+    showShot('shot-mac');
+    win.classList.remove('primary');
+    mac.classList.add('primary');
+    win.before(mac);
+  }
+
+  // Point the buttons at the files of the latest release. The links already go to the
+  // releases page, so a failed request changes nothing.
+  fetch('https://api.github.com/repos/rrgmc/dev-asset-cleaner/releases/latest')
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(release => {
+      const find = suffix => release.assets.find(a => a.name.endsWith(suffix));
+      const exe = find('-win64.exe'), dmg = find('-macos.dmg');
+      if (exe) win.href = exe.browser_download_url;
+      if (dmg) mac.href = dmg.browser_download_url;
+      const date = new Date(release.published_at).toLocaleDateString('en-GB',
+        { year: 'numeric', month: 'long', day: 'numeric' });
+      const link = document.createElement('a');
+      link.href = release.html_url;
+      link.textContent = release.tag_name.replace(/^v/, 'Version ');
+      document.getElementById('release-note').replaceChildren(link,
+        ', released ' + date + '. Free and open source, under the MIT License.');
+    })
+    .catch(() => {});
+</script>
+</body>
+</html>
