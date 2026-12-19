@@ -211,6 +211,10 @@ work in the main checkout's working tree, which stays on `master`.
   most a misplaced box on the first row. `ItemCheckStyle` replaces its
   `PE_IndicatorItemViewItemCheck` drawing, as in favdir; drawing after the style showed both. `ItemCheckStyle::apply`
   gives a view a style that paints them in code; use it on every view with checkable items.
+- `site/` is the web page at https://rrgmc.github.io/dev-asset-cleaner/ (one static `index.html`).
+  `pages.yml` publishes it on pushes to `master`, with `docs/screenshot*.png` copied in, so keep
+  those names. To preview it, copy `site/` and the screenshots into one folder outside the tree
+  and serve that over HTTP. Keep what it says in step with the README and `BuiltInTypes::all`.
 
 ## Packaging and releases
 
