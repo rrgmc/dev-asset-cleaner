@@ -13,7 +13,7 @@ namespace Desktop {
 // Call once, after the QApplication exists. On macOS `reopened` runs when the user opens the
 // app again while it runs (a click on its Dock icon), and modal dialogs stay above their owner
 // window (MacApp::attachModalDialogs). On Windows dialogs stay on their owner's virtual desktop
-// (WinDesktop::keepDialogsWithOwner).
+// (WinDesktop::keepDialogsWithOwner) and open on the screen that holds it (DialogScreens).
 void setUpApplication(std::function<void()> reopened);
 
 // Gives the status bar the platform's look where Qt's style gets it wrong (macOS).

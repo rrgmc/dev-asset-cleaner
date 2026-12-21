@@ -1,6 +1,7 @@
 // Windows: virtual desktops and the taskbar.
 
 #include "Desktop.h"
+#include "DialogScreens.h"
 #include "WinDesktop.h"
 
 #include <QWidget>
@@ -32,6 +33,7 @@ void setUpApplication(std::function<void()> reopened)
 {
     Q_UNUSED(reopened);
     WinDesktop::keepDialogsWithOwner();
+    DialogScreens::install();
 }
 
 void styleStatusBar(QStatusBar *bar)

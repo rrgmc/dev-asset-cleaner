@@ -140,7 +140,8 @@ work in the main checkout's working tree, which stays on `master`.
 - `tests`: `tst_store`, `tst_scanner` (builds folder trees in a temporary folder and cleans
   them), `tst_mainwindow`, which drives the window on the offscreen platform, and
   `tst_updatenotifier`, which reads a local manifest through `DAC_UPDATE_URL`, and
-  `tst_windowplacement`, which places saved geometries on made-up screens.
+  `tst_windowplacement` and `tst_dialogscreens`, which place saved geometries and dialogs on
+  made-up screens.
 
 ## Things to keep in mind
 
@@ -215,7 +216,9 @@ work in the main checkout's working tree, which stays on `master`.
   desktop left it and its dialogs out of sight. `showAndFocus` moves the window to the current
   desktop (`WinDesktop::moveToCurrentDesktop` reads it from another app's window, or a probe
   window on an empty desktop), and `WinDesktop::keepDialogsWithOwner` moves each dialog that
-  opens on another desktop to its owner's (`IVirtualDesktopManager`). A tray click shows a
+  opens on another desktop to its owner's (`IVirtualDesktopManager`). `DialogScreens` centres
+  a dialog on the screen that holds its window when Qt's record of that window's screen is
+  stale, as after a monitor came on after sign-in. A tray click shows a
   window that is on another desktop instead of hiding it. On macOS,
   `MacApp::moveToActiveSpace` gives the window the move-to-active-Space behaviour instead. As
   in favdir.

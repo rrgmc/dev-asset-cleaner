@@ -101,6 +101,7 @@ qt_add_library(dac_ui STATIC
     src/ui/CleanableListView.h src/ui/CleanableListView.cpp
     src/ui/CleanChoice.h src/ui/CleanChoice.cpp
     src/ui/Desktop.h
+    src/ui/DialogScreens.h src/ui/DialogScreens.cpp
     src/ui/ExcludeDialog.h src/ui/ExcludeDialog.cpp
     src/ui/FolderDelegate.h src/ui/FolderDelegate.cpp
     src/ui/FolderDialog.h src/ui/FolderDialog.cpp
@@ -145,7 +146,7 @@ else()
 endif()
 if(WIN32)
     target_sources(dac_ui PRIVATE src/ui/LoginItem_win.cpp src/ui/Desktop_win.cpp
-        src/ui/WinDesktop.h src/ui/WinDesktop.cpp)
+        src/ui/WinDesktop.h src/ui/WinDesktop.cpp src/ui/DialogScreens_win.cpp)
     target_link_libraries(dac_ui PUBLIC Ole32 Dwmapi)
 elseif(NOT APPLE)
     target_sources(dac_ui PRIVATE src/ui/LoginItem_none.cpp src/ui/Desktop_none.cpp)
@@ -210,7 +211,7 @@ endif()
 enable_testing()
 
 foreach(test_name tst_store tst_scanner tst_mainwindow tst_testmode tst_updatenotifier
-        tst_windowplacement)
+        tst_windowplacement tst_dialogscreens)
     qt_add_executable(${test_name} tests/${test_name}.cpp)
     target_link_libraries(${test_name} PRIVATE dac_ui Qt6::Test)
     # TAP: the plain-text logger prints nothing when stdout is a pipe on Windows.
