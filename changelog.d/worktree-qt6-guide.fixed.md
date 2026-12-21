@@ -1,0 +1,1 @@
+- The window opens where it was on the monitors connected now: it keeps one place for each monitor setup, instead of opening on another monitor after one was switched away by a KVM or HDMI switch, or woke late at sign-in.

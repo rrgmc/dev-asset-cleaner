@@ -21,6 +21,7 @@
 #include "Spinner.h"
 #include "TrayIcon.h"
 #include "UsagePanel.h"
+#include "WindowPlacement.h"
 #include "TypesDialog.h"
 #include "clean/KnownCaches.h"
 #include "clean/Monitor.h"
@@ -42,14 +43,17 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScreen>
 #include <QSettings>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include <utility>
 
@@ -204,8 +208,8 @@ MainWindow::MainWindow(Store *store, Monitor *monitor, QWidget *parent)
         m_groups->selectId(m_groupModel->idAt(0));
     onGroupsSelected();
 
+    // The window's geometry is restored when it is first shown (restoreSavedGeometry).
     QSettings settings;
-    restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray());
     m_splitter->restoreState(settings.value(QStringLiteral("window/splitter")).toByteArray());
 }
 
@@ -786,6 +790,10 @@ void MainWindow::showAbout()
 
 void MainWindow::showAndFocus()
 {
+    // The geometry saved for this monitor setup, on the first show or when the setup changed
+    // while the window was hidden; otherwise back where it was hidden to the tray.
+    if (restoreSavedGeometry())
+        m_trayGeometry.reset();
     if (m_tray)
         m_tray->setDockIconVisible(true);
     if (!isVisible())
@@ -842,11 +850,84 @@ void MainWindow::returnToPlace()
     setWindowState((windowState() & ~(Qt::WindowMaximized | Qt::WindowFullScreen)) | m_trayState);
 }
 
+namespace {
+const QString LastSetupKey = QStringLiteral("window/lastSetup");
+const QString GeometryField = QStringLiteral("geometry");
+const QString MaximizedField = QStringLiteral("maximized");
+
+QString placementKey(const QString &setup)
+{
+    return QStringLiteral("window/placements/") + setup;
+}
+
+QString currentSetup()
+{
+    QList<QRect> screens;
+    for (const QScreen *s : QGuiApplication::screens())
+        screens.append(s->geometry());
+    return WindowPlacement::setupKey(screens);
+}
+} // namespace
+
+bool MainWindow::restoreSavedGeometry()
+{
+    const QString setup = currentSetup();
+    if (m_geometryRestored && (isVisible() || setup == m_geometrySetup))
+        return false;
+    const bool first = !m_geometryRestored;
+    m_geometryRestored = true;
+    m_geometrySetup = setup;
+
+    QSettings settings;
+    QVariantMap entry = settings.value(placementKey(setup)).toMap();
+    // A setup never seen before starts from the last one, kept on these screens.
+    if (entry.isEmpty())
+        entry = settings.value(placementKey(settings.value(LastSetupKey).toString())).toMap();
+    if (entry.isEmpty()) {
+        // Saved by earlier versions, as Qt's saveGeometry().
+        if (first)
+            restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray());
+        return first;
+    }
+    const QRect saved = entry.value(GeometryField).toRect();
+    if (!saved.isValid())
+        return false;
+
+    QList<QRect> available;
+    if (QScreen *primary = QGuiApplication::primaryScreen())
+        available.append(primary->availableGeometry());
+    for (const QScreen *s : QGuiApplication::screens()) {
+        if (s != QGuiApplication::primaryScreen())
+            available.append(s->availableGeometry());
+    }
+    // A window not created yet has no frame; Qt's restoreGeometry() allows a title bar too.
+    const QWindow *handle = windowHandle();
+    const QMargins frame = handle && handle->frameMargins() != QMargins()
+                               ? handle->frameMargins()
+                               : QMargins(0, style()->pixelMetric(QStyle::PM_TitleBarHeight), 0, 0);
+
+    // A maximised window keeps its normal geometry aside; set that one, then maximise.
+    setWindowState(windowState() & ~Qt::WindowMaximized);
+    setGeometry(WindowPlacement::placed(saved, available, frame));
+    if (entry.value(MaximizedField).toBool())
+        setWindowState(windowState() | Qt::WindowMaximized);
+    return true;
+}
+
 void MainWindow::saveGeometryState()
 {
     QSettings settings;
-    settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
     settings.setValue(QStringLiteral("window/splitter"), m_splitter->saveState());
+    // A window never shown has only the default geometry; keep the saved one.
+    if (!m_geometryRestored)
+        return;
+    const QString setup = currentSetup();
+    if (!isVisible() && setup != m_geometrySetup)
+        return;
+    m_geometrySetup = setup;
+    settings.setValue(placementKey(setup), QVariantMap{{GeometryField, normalGeometry()},
+                                                       {MaximizedField, isMaximized()}});
+    settings.setValue(LastSetupKey, setup);
 }
 
 void MainWindow::showMessage(const QString &text, bool error)

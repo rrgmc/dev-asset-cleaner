@@ -63,11 +63,13 @@ private slots:
         // Keep QSettings (window geometry) away from the real application's.
         QCoreApplication::setOrganizationName(QStringLiteral("dev-asset-cleaner-tests"));
         QSettings().remove(QStringLiteral("view"));
+        QSettings().remove(QStringLiteral("window"));
     }
 
     void cleanupTestCase()
     {
         QSettings().remove(QStringLiteral("view"));
+        QSettings().remove(QStringLiteral("window"));
     }
 
     void init()
@@ -855,6 +857,37 @@ private slots:
         s.freeAlertOffDisks = {QStringLiteral("R:/")};
         m_store->setSettings(s);
         QCOMPARE(m_window->warningReasons().size(), 2);
+    }
+
+    // The window keeps one geometry per monitor setup, restored when a window is first shown.
+    void geometryIsKeptPerMonitorSetup()
+    {
+        const QRect screen = m_window->screen()->availableGeometry();
+        const QRect place(screen.topLeft() + QPoint(60, 80), QSize(480, 360));
+        m_window->setGeometry(place);
+        QTRY_COMPARE(m_window->geometry(), place);
+        m_window->setHidesToTray(true);
+        // Hiding saves it, as closing does.
+        for (QAction *a : m_window->findChildren<QAction *>()) {
+            if (a->text() == QStringLiteral("&Hide window"))
+                a->trigger();
+        }
+        QVERIFY(!m_window->isVisible());
+
+        QSettings settings;
+        const QString setup = settings.value(QStringLiteral("window/lastSetup")).toString();
+        QVERIFY(!setup.isEmpty());
+        const QVariantMap entry =
+            settings.value(QStringLiteral("window/placements/") + setup).toMap();
+        QCOMPARE(entry.value(QStringLiteral("geometry")).toRect(), place);
+        QCOMPARE(entry.value(QStringLiteral("maximized")).toBool(), false);
+
+        // Not placed when created, which may be while hidden at sign-in, but when first shown.
+        MainWindow other(m_store.get(), m_monitor.get());
+        QVERIFY(other.geometry() != place);
+        other.showAndFocus();
+        QVERIFY(QTest::qWaitForWindowExposed(&other));
+        QTRY_COMPARE(other.geometry(), place);
     }
 
     // A monitor that leaves while the window is hidden to the tray makes the system push the

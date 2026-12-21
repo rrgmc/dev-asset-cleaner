@@ -88,6 +88,13 @@ private:
     void hideWindow();
     // Puts the window back where hideWindow hid it to the tray, if a screen is there.
     void returnToPlace();
+    // Restores the geometry saved for the current monitor setup (WindowPlacement), on the first
+    // show and on each show from hidden after the setup changed, and says whether it did. Not
+    // when the window is created: hidden at sign-in, it would be placed on the monitors Windows
+    // reported then, which may not include its own.
+    bool restoreSavedGeometry();
+    // Saves the splitter, and the geometry for the current monitor setup, unless the window is
+    // hidden and was placed for another setup: Windows may have moved it while hidden.
     void saveGeometryState();
 
     void addFolder();
@@ -146,6 +153,8 @@ private:
     bool m_lostToTaskbar = false;
     bool m_confirmCleaning = true;
     bool m_hidesToTray = false;
+    bool m_geometryRestored = false;
+    QString m_geometrySetup;  // the monitor setup the window was last placed or saved for
     // Where the window was when it was hidden to the tray: its normal geometry and whether it
     // was maximised or full screen. See returnToPlace.
     std::optional<QRect> m_trayGeometry;

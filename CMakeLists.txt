@@ -128,6 +128,7 @@ qt_add_library(dac_ui STATIC
     src/ui/TypesDialog.h src/ui/TypesDialog.cpp
     src/ui/UpdateNotifier.h src/ui/UpdateNotifier.cpp
     src/ui/UsagePanel.h src/ui/UsagePanel.cpp
+    src/ui/WindowPlacement.h src/ui/WindowPlacement.cpp
 )
 target_link_libraries(dac_ui PUBLIC dac_core Qt6::Widgets shared::update_check)
 if(APPLE)
@@ -208,7 +209,8 @@ endif()
 
 enable_testing()
 
-foreach(test_name tst_store tst_scanner tst_mainwindow tst_testmode tst_updatenotifier)
+foreach(test_name tst_store tst_scanner tst_mainwindow tst_testmode tst_updatenotifier
+        tst_windowplacement)
     qt_add_executable(${test_name} tests/${test_name}.cpp)
     target_link_libraries(${test_name} PRIVATE dac_ui Qt6::Test)
     # TAP: the plain-text logger prints nothing when stdout is a pipe on Windows.
