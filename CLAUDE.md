@@ -68,7 +68,9 @@ work in the main checkout's working tree, which stays on `master`.
 - `src/clean`: `Scanner` (walks a folder, finds what its types match, deletes it; `detect`
   reports per type what each rule-based type would delete, for `DetectDialog`;
   `scanSubfolder` finds what `scan` would find in one first-level subfolder),
-  `Monitor` (runs scans and cleans on a thread pool, keeps results, free space and warnings),
+  `Monitor` (runs scans and cleans on a thread pool, keeps results, free space and warnings;
+  reads the disks' free space on a thread of its own, one read at a time, as `QStorageInfo`
+  can block on a network drive),
   `KnownCaches` (tool caches offered in the Add menu), `SystemFolders` (the OS's trash and
   cache folders that are safe to empty, offered by `SystemFoldersDialog`; keep browser caches
   and broad folders such as `~/Library/Caches` out of it).
@@ -138,10 +140,11 @@ work in the main checkout's working tree, which stays on `master`.
 - Libraries: `dac_core` (model and cleaning) and `dac_ui` (widgets), so tests can link them.
   `main.cpp` and `src/platform` belong only to the `dev-asset-cleaner` executable.
 - `tests`: `tst_store`, `tst_scanner` (builds folder trees in a temporary folder and cleans
-  them), `tst_mainwindow`, which drives the window on the offscreen platform, and
-  `tst_updatenotifier`, which reads a local manifest through `DAC_UPDATE_URL`, and
+  them), `tst_mainwindow`, which drives the window on the offscreen platform,
+  `tst_updatenotifier`, which reads a local manifest through `DAC_UPDATE_URL`,
   `tst_windowplacement` and `tst_dialogscreens`, which place saved geometries and dialogs on
-  made-up screens.
+  made-up screens, and `tst_monitor`, which reads the disks through a reader that blocks
+  (`Monitor::setVolumeReader`).
 
 ## Things to keep in mind
 

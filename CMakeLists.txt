@@ -211,7 +211,7 @@ endif()
 enable_testing()
 
 foreach(test_name tst_store tst_scanner tst_mainwindow tst_testmode tst_updatenotifier
-        tst_windowplacement tst_dialogscreens)
+        tst_windowplacement tst_dialogscreens tst_monitor)
     qt_add_executable(${test_name} tests/${test_name}.cpp)
     target_link_libraries(${test_name} PRIVATE dac_ui Qt6::Test)
     # TAP: the plain-text logger prints nothing when stdout is a pipe on Windows.

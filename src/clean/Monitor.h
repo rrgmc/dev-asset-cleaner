@@ -5,6 +5,7 @@
 #include "model/Folder.h"
 
 #include <QFuture>
+#include <QFutureWatcher>
 #include <QHash>
 #include <QObject>
 #include <QTimer>
@@ -12,6 +13,7 @@
 #include <QUuid>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -43,8 +45,14 @@ struct Warnings
     bool any() const { return cleanLevel != Severity::None || freeLevel != Severity::None; }
 };
 
+// Reads the disks of these folders, one Volume per disk, in the order of the folders, without
+// levels.
+using VolumeReader = std::function<QList<Volume>(const QStringList &paths)>;
+
 // Scans and cleans the store's folders in the background and keeps the results. Rescans every
-// folder on the interval in the settings, and the free space of their disks every minute.
+// folder on the interval in the settings, and the free space of their disks every minute. The
+// disks are read on a worker thread too: QStorageInfo can take seconds on a network drive that
+// sleeps.
 class Monitor : public QObject
 {
     Q_OBJECT
@@ -85,6 +93,11 @@ public:
     void setResultForDisplay(const QUuid &id, const ScanResult &result);
     void setVolumesForDisplay(const QList<Volume> &volumes);
 
+    // The VolumeReader in use, which blocks while the system answers.
+    static QList<Volume> readVolumes(const QStringList &paths);
+    // Tests replace the reader, which runs on a worker thread.
+    void setVolumeReader(VolumeReader reader) { m_volumeReader = std::move(reader); }
+
 signals:
     void folderChanged(const QUuid &id);
     void volumesChanged();
@@ -105,7 +118,11 @@ private:
 
     void cleanFolders(const QList<Folder> &folders, CleanMethod method);
     void syncFolders();
+    // Reads the disks again on the worker thread, or once more after the read under way.
     void updateVolumes();
+    void onVolumesRead();
+    // Gives the disks read last, or the made-up ones, their levels from the settings.
+    void applyVolumeLevels();
     void applyInterval();
     void finish(const QUuid &id, int generation, const ScanResult &result,
                 const CleanResult *cleanResult);
@@ -113,8 +130,15 @@ private:
     Store *m_store;
     QHash<QUuid, Entry> m_entries;
     QList<Volume> m_volumes;
+    QList<Volume> m_readVolumes;  // the last read, without levels
     std::optional<QList<Volume>> m_fixedVolumes;
+    VolumeReader m_volumeReader = &Monitor::readVolumes;
+    bool m_volumesPending = false;  // asked for while a read was under way
     QTimer m_rescanTimer;
     QTimer m_volumeTimer;
     QThreadPool m_pool;
+    // One thread, apart from the scans: a slow disk holds up only the next read. Declared before
+    // the watcher, so it waits for a read under way only after the watcher has gone.
+    QThreadPool m_volumePool;
+    QFutureWatcher<QList<Volume>> m_volumeWatcher;
 };

@@ -1,0 +1,1 @@
+- A slow disk, such as a network drive that sleeps, no longer freezes the window while the app reads the free space of the disks.
