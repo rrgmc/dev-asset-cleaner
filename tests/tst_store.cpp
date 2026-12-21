@@ -238,15 +238,16 @@ private slots:
         const QString file = dir.filePath(QStringLiteral("data.json"));
         QFile out(file);
         QVERIFY(out.open(QIODevice::WriteOnly));
-        out.write(R"({"version":2,
-            "types":[{"id":"mine","name":"Mine","mode":"contents"},
-                     {"id":"make","name":"Make","mode":"rules","rules":[{"pattern":"build"}]}],
-            "groups":[{"name":"g","folders":[
-                {"name":"builtin","path":"/a","types":["contents"]},
-                {"name":"custom","path":"/b","types":["mine"],"excludes":["keep"]},
-                {"name":"none","path":"/c","types":[]},
-                {"name":"rules","path":"/d","types":["rust","make"]},
-                {"name":"future","path":"/e","kind":"something-new","types":["rust"]}]}]})");
+        // One literal per line: moc skips a file with a raw string literal that spans lines.
+        out.write(R"({"version":2,)"
+                  R"("types":[{"id":"mine","name":"Mine","mode":"contents"},)"
+                  R"({"id":"make","name":"Make","mode":"rules","rules":[{"pattern":"build"}]}],)"
+                  R"("groups":[{"name":"g","folders":[)"
+                  R"({"name":"builtin","path":"/a","types":["contents"]},)"
+                  R"({"name":"custom","path":"/b","types":["mine"],"excludes":["keep"]},)"
+                  R"({"name":"none","path":"/c","types":[]},)"
+                  R"({"name":"rules","path":"/d","types":["rust","make"]},)"
+                  R"({"name":"future","path":"/e","kind":"something-new","types":["rust"]}]}]})");
         out.close();
 
         Store store(file);
