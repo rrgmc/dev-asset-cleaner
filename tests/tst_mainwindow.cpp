@@ -5,6 +5,7 @@
 #include "ui/ItemsDialog.h"
 #include "ui/CleanableListView.h"
 #include "ui/DetectDialog.h"
+#include "ui/ExcludeDialog.h"
 #include "ui/FolderDelegate.h"
 #include "ui/FolderDialog.h"
 #include "ui/FolderListView.h"
@@ -44,6 +45,9 @@
 #include <QToolBar>
 #include <QTest>
 #include <QTreeWidget>
+
+#include <functional>
+#include <memory>
 
 namespace {
 void writeFile(const QString &path, int bytes)
@@ -892,6 +896,37 @@ private slots:
             for (const QFormLayout *form : forms)
                 QVERIFY2(form->fieldGrowthPolicy() == QFormLayout::AllNonFixedFieldsGrow,
                          qPrintable(dialog->windowTitle()));
+        }
+    }
+
+    // A dialog is as tall as its layout needs at its width. Qt sizes a dialog from sizeHint(),
+    // which ignores wrapped text, and the macOS controls of Qt 6.10 then cut off the buttons.
+    void dialogsFitTheirWrappedText()
+    {
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("projects")), Folder::Kind::Matching,
+                                {QStringLiteral("rust")});
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("cache")), Folder::Kind::Whole);
+        const QUuid matching = m_store->folders().at(0).id;
+        const QList<std::function<QDialog *()>> dialogs{
+            [&] { return new SettingsDialog(m_store->settings(), true); },
+            [&] { return new FolderDialog(m_store.get(), m_store->folders().at(0)); },
+            [&] { return new FolderDialog(m_store.get(), m_store->folders().at(1)); },
+            [&] { return new TypesDialog({}); },
+            [&] { return new DetectDialog(m_store.get()); },
+            [&] { return new ExcludeDialog(m_dir->path(), {}); },
+            [&] { return new SystemFoldersDialog(m_store.get(), {}); },
+            [&] { return new FreeSpaceDialog(m_store.get(), m_monitor.get()); },
+            [&] {
+                return new CleanDetailsDialog(m_store.get(), m_monitor.get(), matching,
+                                              CleanDetailsDialog::Tab::Items);
+            },
+        };
+        for (const auto &make : dialogs) {
+            const std::unique_ptr<QDialog> dialog(make());
+            dialog->show();
+            QVERIFY(QTest::qWaitForWindowExposed(dialog.get()));
+            QVERIFY2(dialog->height() >= dialog->layout()->totalHeightForWidth(dialog->width()),
+                     dialog->metaObject()->className());
         }
     }
 
