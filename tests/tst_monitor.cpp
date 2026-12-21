@@ -1,0 +1,115 @@
+// Monitor reads the folders' disks on a worker thread, so a disk that is slow to answer, such as a
+// network drive that sleeps, never holds up the window.
+#include "clean/Monitor.h"
+#include "model/Store.h"
+
+#include <QDir>
+#include <QSemaphore>
+#include <QStorageInfo>
+#include <QScopeGuard>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <atomic>
+#include <memory>
+
+class TestMonitor : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init()
+    {
+        m_dir = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_dir->isValid());
+        m_store = std::make_unique<Store>(m_dir->filePath(QStringLiteral("data.json")));
+        m_store->setAutoSave(false);
+        QVERIFY(m_store->load());
+        m_group = m_store->addGroup(QStringLiteral("g"));
+    }
+
+    void cleanup()
+    {
+        m_store.reset();
+        m_dir.reset();
+    }
+
+    void readsTheFoldersDisks()
+    {
+        Monitor monitor(m_store.get());
+        addFolder(QStringLiteral("a"));
+        addFolder(QStringLiteral("b"));
+        // Both folders are on the temporary folder's disk: it shows once.
+        QTRY_COMPARE(monitor.volumes().size(), 1);
+        const Volume v = monitor.volumes().first();
+        QCOMPARE(v.rootPath, QStorageInfo(m_dir->path()).rootPath());
+        QVERIFY(v.totalBytes > 0);
+    }
+
+    void aSlowDiskDoesNotHoldUpTheCaller()
+    {
+        // The reader's state outlives the monitor, which waits for a read under way when it goes;
+        // the guard, gone before the monitor, lets such a read finish.
+        QSemaphore answer;
+        std::atomic_int reads = 0;
+        Monitor monitor(m_store.get());
+        const auto release = qScopeGuard([&answer] { answer.release(1000); });
+        monitor.setVolumeReader([&answer, &reads](const QStringList &paths) {
+            ++reads;
+            answer.acquire();  // the disk answers when the test says so
+            QList<Volume> volumes;
+            for (const QString &path : paths)
+                volumes.append(Volume{path, path, 1000, 2000});
+            return volumes;
+        });
+
+        // Adding a folder asks for its disk, and returns while the read waits.
+        addFolder(QStringLiteral("a"));
+        QTRY_COMPARE(reads.load(), 1);
+        QVERIFY(monitor.volumes().isEmpty());
+        // Asked again during the read: no other read starts meanwhile.
+        addFolder(QStringLiteral("b"));
+        monitor.rescanAll();
+        monitor.rescanAll();
+        QTest::qWait(50);
+        QCOMPARE(reads.load(), 1);
+
+        // Once the disk answers, the read that follows has both folders.
+        answer.release(1000);
+        QTRY_COMPARE(monitor.volumes().size(), 2);
+    }
+
+    void madeUpDisksIgnoreTheReader()
+    {
+        std::atomic_int reads = 0;
+        Monitor monitor(m_store.get());
+        monitor.setVolumeReader([&reads](const QStringList &) {
+            ++reads;
+            return QList<Volume>{};
+        });
+        monitor.setVolumesForDisplay({Volume{QStringLiteral("R:/"), QStringLiteral("Disk R"), 5, 10}});
+        QCOMPARE(monitor.volumes().size(), 1);
+        addFolder(QStringLiteral("a"));
+        QTest::qWait(50);
+        QCOMPARE(reads.load(), 0);
+        QCOMPARE(monitor.volumes().first().rootPath, QStringLiteral("R:/"));
+    }
+
+private:
+    void addFolder(const QString &name)
+    {
+        QVERIFY(QDir(m_dir->path()).mkpath(name));
+        Folder f;
+        f.name = name;
+        f.path = m_dir->filePath(name);
+        f.groupId = m_group;
+        QVERIFY(!m_store->addFolder(f).isNull());
+    }
+
+    std::unique_ptr<QTemporaryDir> m_dir;
+    std::unique_ptr<Store> m_store;
+    QUuid m_group;
+};
+
+QTEST_GUILESS_MAIN(TestMonitor)
+#include "tst_monitor.moc"

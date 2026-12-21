@@ -6,6 +6,9 @@
 #include <QStorageInfo>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include <algorithm>
+#include <utility>
+
 namespace {
 constexpr int VolumeIntervalMs = 60 * 1000;
 constexpr int MaxThreads = 2;  // scans are bound by the disk, not the processor
@@ -32,6 +35,8 @@ Monitor::Monitor(Store *store, QObject *parent)
     , m_store(store)
 {
     m_pool.setMaxThreadCount(MaxThreads);
+    m_volumePool.setMaxThreadCount(1);
+    connect(&m_volumeWatcher, &QFutureWatcherBase::finished, this, &Monitor::onVolumesRead);
 
     connect(&m_rescanTimer, &QTimer::timeout, this, &Monitor::rescanAll);
     m_volumeTimer.setInterval(VolumeIntervalMs);
@@ -41,7 +46,7 @@ Monitor::Monitor(Store *store, QObject *parent)
     connect(m_store, &Store::changed, this, &Monitor::syncFolders);
     connect(m_store, &Store::settingsChanged, this, [this] {
         applyInterval();
-        updateVolumes();
+        applyVolumeLevels();
     });
     syncFolders();
     applyInterval();
@@ -254,7 +259,7 @@ void Monitor::setResultForDisplay(const QUuid &id, const ScanResult &result)
 void Monitor::setVolumesForDisplay(const QList<Volume> &volumes)
 {
     m_fixedVolumes = volumes;
-    updateVolumes();
+    applyVolumeLevels();
 }
 
 void Monitor::syncFolders()
@@ -280,22 +285,11 @@ void Monitor::syncFolders()
     updateVolumes();
 }
 
-void Monitor::updateVolumes()
+QList<Volume> Monitor::readVolumes(const QStringList &paths)
 {
-    const Settings &settings = m_store->settings();
-    const auto levelOf = [&settings](const Volume &v) {
-        return settings.freeAlertOn(v.rootPath)
-                   ? settings.freeAlert.levelFor(v.freeBytes, Alert::Direction::Below)
-                   : Severity::None;
-    };
     QList<Volume> volumes;
-    if (m_fixedVolumes) {
-        volumes = *m_fixedVolumes;
-        for (Volume &v : volumes)
-            v.level = levelOf(v);
-    }
-    for (const Folder &f : m_fixedVolumes ? QList<Folder>{} : m_store->folders()) {
-        QStorageInfo info(f.path);
+    for (const QString &path : paths) {
+        QStorageInfo info(path);
         if (!info.isValid() || !info.isReady())
             continue;
         const QString root = info.rootPath();
@@ -309,8 +303,45 @@ void Monitor::updateVolumes()
             v.name = QDir::toNativeSeparators(root);
         v.freeBytes = info.bytesAvailable();
         v.totalBytes = info.bytesTotal();
-        v.level = levelOf(v);
         volumes.append(v);
+    }
+    return volumes;
+}
+
+void Monitor::updateVolumes()
+{
+    if (m_fixedVolumes)
+        return;
+    if (m_volumeWatcher.isRunning()) {
+        m_volumesPending = true;
+        return;
+    }
+    QStringList paths;
+    for (const Folder &f : m_store->folders())
+        paths.append(f.path);
+    m_volumeWatcher.setFuture(QtConcurrent::run(&m_volumePool, m_volumeReader, paths));
+}
+
+void Monitor::onVolumesRead()
+{
+    const QFuture<QList<Volume>> future = m_volumeWatcher.future();
+    if (!m_fixedVolumes && future.resultCount() > 0) {
+        m_readVolumes = future.result();
+        applyVolumeLevels();
+    }
+    // Asked for during the read: the folders or their disks may have changed since it began.
+    if (std::exchange(m_volumesPending, false))
+        QMetaObject::invokeMethod(this, &Monitor::updateVolumes, Qt::QueuedConnection);
+}
+
+void Monitor::applyVolumeLevels()
+{
+    const Settings &settings = m_store->settings();
+    QList<Volume> volumes = m_fixedVolumes ? *m_fixedVolumes : m_readVolumes;
+    for (Volume &v : volumes) {
+        v.level = settings.freeAlertOn(v.rootPath)
+                      ? settings.freeAlert.levelFor(v.freeBytes, Alert::Direction::Below)
+                      : Severity::None;
     }
     const bool changed =
         volumes.size() != m_volumes.size()
