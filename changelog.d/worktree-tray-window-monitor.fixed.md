@@ -1,0 +1,1 @@
+- The window, shown again from the tray, returns to its own monitor after that monitor was switched off or taken by a KVM switch while the window was hidden, instead of showing on another one.
