@@ -6,6 +6,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-21
+
+### Fixed
+
+- The window opens where it was on the monitors connected now: it keeps one place for each monitor setup, instead of opening on another monitor after one was switched away by a KVM or HDMI switch, or woke late at sign-in.
+- Dialogs open on the monitor that holds the window, also when a monitor came on after the app started.
+- The Settings dialog is tall enough for its wrapped hints, so its buttons are no longer cut off.
+- The window, shown again from the tray, returns to its own monitor after that monitor was switched off or taken by a KVM switch while the window was hidden, instead of showing on another one.
+
 ## [1.6.1] - 2026-12-16
 
 ### Added
