@@ -17,6 +17,8 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 AlertEditor::AlertEditor(const QString &title, const Alert &alert, Alert::Direction direction,
                          QWidget *parent)
     : QGroupBox(title, parent)
@@ -138,7 +140,9 @@ SettingsDialog::SettingsDialog(const Settings &settings, bool trayAvailable, QWi
     m_rescan->setSpecialValueText(tr("Off"));
     m_rescan->setValue(settings.rescanMinutes);
 
+    // macOS keeps fields at their size hint otherwise.
     auto *form = new QFormLayout;
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->addRow(tr("&Rescan every:"), m_rescan);
 
     auto *alerts = new QHBoxLayout;
@@ -161,6 +165,7 @@ SettingsDialog::SettingsDialog(const Settings &settings, bool trayAvailable, QWi
     trashHint->setWordWrap(true);
 
     auto *options = new QFormLayout;
+    options->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     options->addRow(QString(), m_deleteDirectly);
     options->addRow(QString(), trashHint);
 
@@ -197,6 +202,12 @@ SettingsDialog::SettingsDialog(const Settings &settings, bool trayAvailable, QWi
     layout->addLayout(options);
     layout->addWidget(m_buttons);
     updateOk();
+
+    // Qt sizes a dialog from sizeHint(), which ignores wrapped text: give the hints the height
+    // they need at this width, or the buttons are cut off.
+    ensurePolished();
+    const int width = sizeHint().width();
+    resize(width, std::max(sizeHint().height(), layout->totalHeightForWidth(width)));
 }
 
 void SettingsDialog::updateOk()

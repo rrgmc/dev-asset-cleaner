@@ -19,6 +19,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QLocale>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QThread>
 
@@ -206,6 +207,8 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     // Keep QSettings (window geometry) away from the real application's.
     QApplication::setOrganizationName(QStringLiteral("dev-asset-cleaner-screenshot"));
+    // The size set below, not the one a previous run saved.
+    QSettings().remove(QStringLiteral("window"));
     QApplication::setWindowIcon(Icons::appIcon());
     // The same number format whatever this computer's language.
     QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));

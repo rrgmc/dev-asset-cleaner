@@ -139,7 +139,9 @@ work in the main checkout's working tree, which stays on `master`.
   `main.cpp` and `src/platform` belong only to the `dev-asset-cleaner` executable.
 - `tests`: `tst_store`, `tst_scanner` (builds folder trees in a temporary folder and cleans
   them), `tst_mainwindow`, which drives the window on the offscreen platform, and
-  `tst_updatenotifier`, which reads a local manifest through `DAC_UPDATE_URL`.
+  `tst_updatenotifier`, which reads a local manifest through `DAC_UPDATE_URL`, and
+  `tst_windowplacement` and `tst_dialogscreens`, which place saved geometries and dialogs on
+  made-up screens.
 
 ## Things to keep in mind
 
@@ -190,6 +192,12 @@ work in the main checkout's working tree, which stays on `master`.
   menu is rebuilt from the `QMenu` each time it opens. `Icons::toolIcon` draws the toolbar
   icons instead of using `QIcon::fromTheme` (not yet checked with Qt 6.10). Check both after
   upgrading Qt.
+- The window keeps one geometry per monitor setup (`WindowPlacement`, QSettings
+  `window/placements/<setup>` and `window/lastSetup`), restored on the first show, not at
+  construction, and again on a show from hidden after the setup changed; a hidden window whose
+  setup changed saves nothing, as Windows may have moved it. A setup never seen starts from the
+  last one; settings from before read `window/geometry` once. `WindowPlacement::placed` keeps
+  the rectangle on the screens there are. As in favdir.
 - Hidden to the tray, the window keeps its `normalGeometry()` and maximised state, and
   `showAndFocus` sets them again (`returnToPlace`) if a screen is at the place: Windows pushes a
   hidden window onto the screens left when a monitor leaves and does not move it back when the
@@ -208,7 +216,9 @@ work in the main checkout's working tree, which stays on `master`.
   desktop left it and its dialogs out of sight. `showAndFocus` moves the window to the current
   desktop (`WinDesktop::moveToCurrentDesktop` reads it from another app's window, or a probe
   window on an empty desktop), and `WinDesktop::keepDialogsWithOwner` moves each dialog that
-  opens on another desktop to its owner's (`IVirtualDesktopManager`). A tray click shows a
+  opens on another desktop to its owner's (`IVirtualDesktopManager`). `DialogScreens` centres
+  a dialog on the screen that holds its window when Qt's record of that window's screen is
+  stale, as after a monitor came on after sign-in. A tray click shows a
   window that is on another desktop instead of hiding it. On macOS,
   `MacApp::moveToActiveSpace` gives the window the move-to-active-Space behaviour instead. As
   in favdir.
