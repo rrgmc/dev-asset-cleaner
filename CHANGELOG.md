@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-21
+
+### Fixed
+
+- A slow disk, such as a network drive that sleeps, no longer freezes the window while the app reads the free space of the disks.
+
 ## [1.7.0] - 2026-12-21
 
 ### Fixed
