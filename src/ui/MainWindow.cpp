@@ -34,6 +34,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -49,6 +50,8 @@
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
+
+#include <utility>
 
 #include "Desktop.h"
 
@@ -785,6 +788,8 @@ void MainWindow::showAndFocus()
 {
     if (m_tray)
         m_tray->setDockIconVisible(true);
+    if (!isVisible())
+        returnToPlace();
     if (isMinimized())
         showNormal();
     else
@@ -810,12 +815,31 @@ void MainWindow::toggleVisible()
 void MainWindow::hideWindow()
 {
     saveGeometryState();
-    if (m_tray) {
+    if (m_tray || m_hidesToTray) {
+        m_trayGeometry = normalGeometry();
+        m_trayState = windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen);
         hide();
-        m_tray->setDockIconVisible(false);
+        if (m_tray)
+            m_tray->setDockIconVisible(false);
     } else {
         showMinimized();
     }
+}
+
+// A monitor switched off, or taken by a KVM switch, leaves the system. Windows then lays the
+// remaining screens out again and pushes a window that overlaps none of them onto them, hidden
+// or shown; when the monitor returns it moves the shown windows back, but not the hidden ones.
+// Qt follows those moves of a hidden window, so setting the kept geometry is a real move. Not
+// restoreGeometry(): it finds the screen by its index in QGuiApplication::screens(), which
+// changes when a monitor leaves and returns.
+void MainWindow::returnToPlace()
+{
+    const std::optional<QRect> place = std::exchange(m_trayGeometry, std::nullopt);
+    if (!place || !place->isValid() || !QGuiApplication::screenAt(place->center()))
+        return;
+    setGeometry(*place);
+    // Setting the geometry ends the maximised state, so it is set again.
+    setWindowState((windowState() & ~(Qt::WindowMaximized | Qt::WindowFullScreen)) | m_trayState);
 }
 
 void MainWindow::saveGeometryState()

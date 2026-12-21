@@ -190,6 +190,11 @@ work in the main checkout's working tree, which stays on `master`.
   menu is rebuilt from the `QMenu` each time it opens. `Icons::toolIcon` draws the toolbar
   icons instead of using `QIcon::fromTheme` (not yet checked with Qt 6.10). Check both after
   upgrading Qt.
+- Hidden to the tray, the window keeps its `normalGeometry()` and maximised state, and
+  `showAndFocus` sets them again (`returnToPlace`) if a screen is at the place: Windows pushes a
+  hidden window onto the screens left when a monitor leaves and does not move it back when the
+  monitor returns. Not `restoreGeometry()`, which picks the screen by its index in
+  `QGuiApplication::screens()`. As in mirantepages.
 - On macOS, hiding the window to the menu bar makes the app an accessory app (no Dock icon)
   and showing it makes it a regular app again, through `TrayIcon::setDockIconVisible`.
 - "Start when I sign in" lives in the OS, not in the JSON file: the per-user Run key on

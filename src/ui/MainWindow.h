@@ -11,6 +11,7 @@
 #include <QUuid>
 
 #include <functional>
+#include <optional>
 
 class FolderListView;
 class FolderModel;
@@ -57,6 +58,9 @@ public:
 
     // Asks before deleting; tests turn the question off.
     void setConfirmCleaning(bool confirm) { m_confirmCleaning = confirm; }
+    // Hides the window as to the tray, instead of minimising it, when there is no tray icon;
+    // tests set it, as the offscreen platform has no tray.
+    void setHidesToTray(bool on) { m_hidesToTray = on; }
 
 signals:
     // Help > Check for updates; main.cpp connects it to the UpdateNotifier.
@@ -82,6 +86,8 @@ private:
     void updateGroupActions();
     void showAbout();
     void hideWindow();
+    // Puts the window back where hideWindow hid it to the tray, if a screen is there.
+    void returnToPlace();
     void saveGeometryState();
 
     void addFolder();
@@ -139,6 +145,11 @@ private:
     QElapsedTimer m_deactivated;
     bool m_lostToTaskbar = false;
     bool m_confirmCleaning = true;
+    bool m_hidesToTray = false;
+    // Where the window was when it was hidden to the tray: its normal geometry and whether it
+    // was maximised or full screen. See returnToPlace.
+    std::optional<QRect> m_trayGeometry;
+    Qt::WindowStates m_trayState;
     // The levels of the two warnings at the last tray update, so that only a rise notifies.
     Severity m_lastCleanLevel = Severity::None;
     Severity m_lastFreeLevel = Severity::None;

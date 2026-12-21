@@ -33,6 +33,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
+#include <QScreen>
 #include <QSettings>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -854,6 +855,51 @@ private slots:
         s.freeAlertOffDisks = {QStringLiteral("R:/")};
         m_store->setSettings(s);
         QCOMPARE(m_window->warningReasons().size(), 2);
+    }
+
+    // A monitor that leaves while the window is hidden to the tray makes the system push the
+    // window onto another one, and it does not move it back when the monitor returns. Shown
+    // again, the window goes back where it was hidden, if a screen is there.
+    void windowHiddenToTheTrayComesBackInPlace()
+    {
+        m_window->setHidesToTray(true);
+        QAction *hide = nullptr;
+        for (QAction *a : m_window->findChildren<QAction *>()) {
+            if (a->text() == QStringLiteral("&Hide window"))
+                hide = a;
+        }
+        QVERIFY(hide);
+        const QRect screen = m_window->screen()->geometry();
+        const QRect place(screen.topLeft() + QPoint(40, 30), QSize(500, 400));
+        m_window->setGeometry(place);
+        QTRY_COMPARE(m_window->geometry(), place);
+
+        hide->trigger();
+        QVERIFY(!m_window->isVisible());
+        QVERIFY(!m_window->isMinimized());
+        m_window->move(place.topLeft() + QPoint(150, 120));  // the system pushes it away
+        m_window->showAndFocus();
+        QVERIFY(m_window->isVisible());
+        QTRY_COMPARE(m_window->geometry(), place);
+
+        // Maximised, it comes back maximised, with its normal place kept.
+        m_window->showMaximized();
+        QTRY_VERIFY(m_window->isMaximized());
+        hide->trigger();
+        m_window->move(place.topLeft() + QPoint(150, 120));
+        m_window->showAndFocus();
+        QTRY_VERIFY(m_window->isMaximized());
+        m_window->showNormal();
+        QTRY_COMPARE(m_window->geometry(), place);
+
+        // Without a screen at the place it was hidden at, it stays where the system put it.
+        const QRect gone(screen.right() + 2000, screen.top() + 30, 500, 400);
+        m_window->setGeometry(gone);
+        QTRY_COMPARE(m_window->geometry(), gone);
+        hide->trigger();
+        m_window->setGeometry(place);
+        m_window->showAndFocus();
+        QTRY_COMPARE(m_window->geometry(), place);
     }
 
 private:
