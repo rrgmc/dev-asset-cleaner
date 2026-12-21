@@ -138,7 +138,9 @@ SettingsDialog::SettingsDialog(const Settings &settings, bool trayAvailable, QWi
     m_rescan->setSpecialValueText(tr("Off"));
     m_rescan->setValue(settings.rescanMinutes);
 
+    // macOS keeps fields at their size hint otherwise.
     auto *form = new QFormLayout;
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->addRow(tr("&Rescan every:"), m_rescan);
 
     auto *alerts = new QHBoxLayout;
@@ -161,6 +163,7 @@ SettingsDialog::SettingsDialog(const Settings &settings, bool trayAvailable, QWi
     trashHint->setWordWrap(true);
 
     auto *options = new QFormLayout;
+    options->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     options->addRow(QString(), m_deleteDirectly);
     options->addRow(QString(), trashHint);
 

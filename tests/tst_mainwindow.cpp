@@ -21,17 +21,20 @@
 #include "ui/SubfolderModel.h"
 #include "ui/SubfolderPanel.h"
 #include "ui/SystemFoldersDialog.h"
+#include "ui/TypesDialog.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QFormLayout>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QProxyStyle>
 #include <QPushButton>
 #include <QScreen>
 #include <QSettings>
@@ -857,6 +860,39 @@ private slots:
         s.freeAlertOffDisks = {QStringLiteral("R:/")};
         m_store->setSettings(s);
         QCOMPARE(m_window->warningReasons().size(), 2);
+    }
+
+    // Every form lets its fields grow: macOS keeps them at their size hint otherwise, and a
+    // wrapped hint beside a check box then takes its narrowest width.
+    void formsLetFieldsGrow()
+    {
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("projects")), Folder::Kind::Matching,
+                                {QStringLiteral("rust")});
+        // The macOS style's default, which the offscreen platform's style does not have.
+        class SizeHintFormStyle : public QProxyStyle
+        {
+        public:
+            int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+                          QStyleHintReturn *returnData) const override
+            {
+                if (hint == SH_FormLayoutFieldGrowthPolicy)
+                    return QFormLayout::FieldsStayAtSizeHint;
+                return QProxyStyle::styleHint(hint, option, widget, returnData);
+            }
+        };
+        SizeHintFormStyle style;
+        SettingsDialog settings(m_store->settings(), true);
+        FolderDialog folder(m_store.get(), m_store->folders().first());
+        TypesDialog types({});
+        for (QDialog *dialog : {static_cast<QDialog *>(&settings), static_cast<QDialog *>(&folder),
+                                static_cast<QDialog *>(&types)}) {
+            dialog->setStyle(&style);
+            const QList<QFormLayout *> forms = dialog->findChildren<QFormLayout *>();
+            QVERIFY2(!forms.isEmpty(), qPrintable(dialog->windowTitle()));
+            for (const QFormLayout *form : forms)
+                QVERIFY2(form->fieldGrowthPolicy() == QFormLayout::AllNonFixedFieldsGrow,
+                         qPrintable(dialog->windowTitle()));
+        }
     }
 
     // The window keeps one geometry per monitor setup, restored when a window is first shown.
