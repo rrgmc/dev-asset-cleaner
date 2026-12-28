@@ -1,1 +1,0 @@
-- The list of subfolders is updated after the whole folder is cleaned from the same window.
