@@ -26,6 +26,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -38,7 +39,9 @@
 #include <QProxyStyle>
 #include <QPushButton>
 #include <QScreen>
+#include <QScopeGuard>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -312,7 +315,7 @@ private slots:
         QVERIFY(tree);
         QTRY_COMPARE(tree->topLevelItemCount(), int(m_monitor->result(f.id).items.size()));
 
-        // A Whole folder has no Subfolders tab, whichever tab is asked for.
+        // A Whole folder has no Subfolders tab by default, whichever tab is asked for.
         m_window->addFolderPath(m_dir->filePath(QStringLiteral("cache")), Folder::Kind::Whole);
         QUuid cache;
         for (const Folder &other : m_store->folders()) {
@@ -330,6 +333,142 @@ private slots:
         QVERIFY(wholeItems->isSummaryOnly());
         QCOMPARE(whole.findChild<QTreeWidget *>()->topLevelItemCount(), 0);
         QVERIFY(!dialog.findChild<ItemsView *>()->isSummaryOnly());
+    }
+
+    void wholeFolderCleansOneSubfolder()
+    {
+        writeFile(m_dir->filePath(QStringLiteral("cache/one/a")), 300);
+        writeFile(m_dir->filePath(QStringLiteral("cache/two/b")), 200);
+        writeFile(m_dir->filePath(QStringLiteral("cache/keep/c")), 50);
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("cache")), Folder::Kind::Whole, {},
+                                {}, {}, {QStringLiteral("keep")}, true);
+        const QUuid id = m_store->folders().at(0).id;
+        QTRY_COMPARE(m_monitor->result(id).cleanableBytes, 1200);
+        QTRY_VERIFY(!m_monitor->isBusy());
+
+        CleanDetailsDialog dialog(m_store.get(), m_monitor.get(), id,
+                                  CleanDetailsDialog::Tab::Subfolders, m_window.get());
+        dialog.setConfirmCleaning(false);
+        dialog.show();
+        QCOMPARE(dialog.tabs()->count(), 2);
+        SubfolderModel *model = dialog.subfolderPanel()->model();
+        // The file directly in the folder is not a row.
+        QCOMPARE(model->rowCount(), 3);
+        QTRY_VERIFY(!model->isBusy());
+        const int keep = model->rowOf(QStringLiteral("keep"));
+        QCOMPARE(model->resultAt(model->rowOf(QStringLiteral("one"))).cleanableBytes, 300);
+        QCOMPARE(model->resultAt(keep).cleanableBytes, 0);
+        QVERIFY(!model->index(keep).data(FolderModel::CanCleanRole).toBool());
+        model->clean(keep, CleanMethod::Delete);
+        QVERIFY(!model->isBusy());
+
+        // Cleaning a subfolder deletes it, and its row goes with it.
+        dialog.subfolderPanel()->cleanRow(model->rowOf(QStringLiteral("one")));
+        QTRY_COMPARE(model->rowCount(), 2);
+        QCOMPARE(model->rowOf(QStringLiteral("one")), -1);
+        QVERIFY(!QFileInfo::exists(m_dir->filePath(QStringLiteral("cache/one"))));
+        QVERIFY(QFileInfo::exists(m_dir->filePath(QStringLiteral("cache/two/b"))));
+        QVERIFY(QFileInfo::exists(m_dir->filePath(QStringLiteral("cache/keep/c"))));
+        QVERIFY(QFileInfo::exists(m_dir->filePath(QStringLiteral("cache/blob"))));
+        QTRY_COMPARE(m_monitor->result(id).cleanableBytes, 900);
+        QTRY_VERIFY(!m_monitor->isBusy());
+
+        // Cleaning the whole folder takes the other rows, except the excluded one.
+        m_monitor->clean(id, CleanMethod::Delete);
+        QTRY_COMPARE(model->rowCount(), 1);
+        QCOMPARE(model->nameAt(0), QStringLiteral("keep"));
+        QVERIFY(QFileInfo::exists(m_dir->filePath(QStringLiteral("cache/keep/c"))));
+    }
+
+    void unsafeWholeFolderCleansNoSubfolder()
+    {
+        // The home folder is never cleaned whole, so none of its subfolders is either. Here a
+        // temporary folder stands in for it.
+        const QByteArray variable = QByteArrayLiteral(
+#ifdef Q_OS_WIN
+            "USERPROFILE"
+#else
+            "HOME"
+#endif
+        );
+        const QByteArray home = qgetenv(variable.constData());
+        const auto restore = qScopeGuard([&] { qputenv(variable.constData(), home); });
+        const QString fakeHome = QDir::cleanPath(m_dir->filePath(QStringLiteral("projects")));
+        qputenv(variable.constData(), QDir::toNativeSeparators(fakeHome).toLocal8Bit());
+        if (QDir::cleanPath(QDir::homePath()) != fakeHome)
+            QSKIP("The home folder cannot be replaced here.");
+
+        m_window->addFolderPath(fakeHome, Folder::Kind::Whole, {}, {}, {}, {}, true);
+        SubfolderModel model(m_store.get(), m_monitor.get(), m_store->folders().at(0).id);
+        QTRY_VERIFY(!model.isBusy());
+        QCOMPARE(model.rowCount(), 1);
+        QSignalSpy refused(&model, &SubfolderModel::cleanRefused);
+        model.clean(0, CleanMethod::Delete);
+        QVERIFY(!model.isBusy());
+        QCOMPARE(refused.size(), 1);
+        QVERIFY(QFileInfo::exists(fakeHome + QStringLiteral("/app/target/debug/app")));
+    }
+
+    void watchFolderShowsSubfolderSizes()
+    {
+        writeFile(m_dir->filePath(QStringLiteral("cache/one/a")), 100000);
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("cache")), Folder::Kind::Watch, {},
+                                {}, {}, {}, true);
+        const QUuid id = m_store->folders().at(0).id;
+        QTRY_VERIFY(!m_monitor->isBusy());
+        bool offered = false;
+        for (QAction *action : m_window->findChildren<QAction *>())
+            offered = offered || (action->text() == QStringLiteral("Show s&ubfolders…")
+                                  && action->isEnabled());
+        QVERIFY(offered);
+
+        // Only the sizes: no Items tab, and nothing to clean with.
+        CleanDetailsDialog dialog(m_store.get(), m_monitor.get(), id,
+                                  CleanDetailsDialog::Tab::Subfolders, m_window.get());
+        dialog.show();
+        QCOMPARE(dialog.tabs()->count(), 1);
+        QVERIFY(!dialog.cleanButton()->isVisible());
+        QVERIFY(dialog.findChild<SubfolderPanel *>());
+        SubfolderModel *model = dialog.subfolderPanel()->model();
+        QTRY_VERIFY(!model->isBusy());
+        QCOMPARE(model->rowCount(), 1);
+        QVERIFY(model->index(0).data(FolderModel::WatchedBytesRole).toLongLong() >= 100000);
+        QVERIFY(!model->index(0).data(FolderModel::CanCleanRole).toBool());
+        dialog.subfolderPanel()->cleanRow(0);
+        model->clean(0, CleanMethod::Delete);
+        QVERIFY(!model->isBusy());
+        QVERIFY(QFileInfo::exists(m_dir->filePath(QStringLiteral("cache/one/a"))));
+    }
+
+    void subfolderSettingIsOffByDefault()
+    {
+        Folder f;
+        f.path = m_dir->filePath(QStringLiteral("cache"));
+        const auto box = [](const QDialog &dialog) {
+            for (QCheckBox *b : dialog.findChildren<QCheckBox *>()) {
+                if (b->text().contains(QStringLiteral("&subfolder")))
+                    return b;
+            }
+            return static_cast<QCheckBox *>(nullptr);
+        };
+        for (Folder::Kind kind : {Folder::Kind::Whole, Folder::Kind::Watch}) {
+            f.kind = kind;
+            FolderDialog dialog(m_store.get(), f);
+            QVERIFY(box(dialog));
+            QVERIFY(!box(dialog)->isChecked());
+            QVERIFY(!dialog.folder().subfolders);
+            box(dialog)->setChecked(true);
+            QVERIFY(dialog.folder().subfolders);
+        }
+        // A Matching folder always lists its subfolders, so it has nothing to set.
+        f.kind = Folder::Kind::Matching;
+        QVERIFY(!box(FolderDialog(m_store.get(), f)));
+
+        SystemFoldersDialog system(m_store.get(), {});
+        QVERIFY(box(system));
+        QVERIFY(!system.subfolders());
+        box(system)->setChecked(true);
+        QVERIFY(system.subfolders());
     }
 
     void cleanAllCleansEveryFolder()

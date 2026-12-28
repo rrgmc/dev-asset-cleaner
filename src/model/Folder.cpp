@@ -68,6 +68,7 @@ QJsonObject Folder::toJson() const
         {QStringLiteral("warnBytes"), static_cast<double>(warnBytes)},
         {QStringLiteral("excludes"), QJsonArray::fromStringList(excludes)},
         {QStringLiteral("inWarnings"), inWarnings},
+        {QStringLiteral("subfolders"), subfolders},
     };
 }
 
@@ -96,6 +97,7 @@ Folder Folder::fromJson(const QJsonObject &obj)
             f.excludes.append(v.toString());
     }
     f.inWarnings = obj.value(QStringLiteral("inWarnings")).toBool(true);
+    f.subfolders = obj.value(QStringLiteral("subfolders")).toBool(false);
     if (f.kind != Kind::Matching)
         f.typeIds.clear();
     return f;

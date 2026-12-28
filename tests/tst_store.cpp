@@ -145,6 +145,7 @@ private slots:
         f.warnBytes = 5'000'000'000LL;
         f.excludes = {QStringLiteral("keep"), QStringLiteral("work in progress")};
         f.inWarnings = false;
+        f.subfolders = true;
 
         Settings settings;
         settings.closeToTray = false;
@@ -191,6 +192,8 @@ private slots:
         QCOMPARE(g.warnBytes, f.warnBytes);
         QCOMPARE(g.excludes, f.excludes);
         QCOMPARE(g.inWarnings, false);
+        QCOMPARE(g.subfolders, true);
+        QVERIFY(!loaded.foldersIn({loaded.groups().at(0).id}).first().subfolders);
         QVERIFY(loaded.foldersIn({loaded.groups().at(0).id}).first().inWarnings);
         QVERIFY(loaded.foldersIn({loaded.groups().at(0).id}).first().excludes.isEmpty());
         QCOMPARE(loaded.customTypes().size(), 1);
@@ -213,6 +216,22 @@ private slots:
         f.typeIds = {QStringLiteral("rust")};
         f.kind = Folder::Kind::Whole;
         QVERIFY(store.typesFor(f).isEmpty());
+    }
+
+    void subfoldersAreListedOnlyWhenAsked()
+    {
+        // A file from before the setting has it off.
+        Folder f = Folder::fromJson({{QStringLiteral("kind"), QStringLiteral("whole")}});
+        QVERIFY(!f.subfolders);
+        QVERIFY(!f.listsSubfolders());
+        f.kind = Folder::Kind::Watch;
+        QVERIFY(!f.listsSubfolders());
+        f.subfolders = true;
+        QVERIFY(f.listsSubfolders());
+        // A Matching folder lists them whatever the setting says.
+        f.subfolders = false;
+        f.kind = Folder::Kind::Matching;
+        QVERIFY(f.listsSubfolders());
     }
 
     void watchFoldersKeepTheirKind()

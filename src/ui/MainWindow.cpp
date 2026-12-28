@@ -73,6 +73,14 @@ QString warningMark()
 {
     return QStringLiteral("⚠ ");
 }
+
+// The command that opens the subfolders of `f`, which may be null. In a Watch folder there is
+// nothing to clean.
+QString subfoldersText(const Folder *f)
+{
+    return f && f->kind == Folder::Kind::Watch ? MainWindow::tr("Show s&ubfolders…")
+                                               : MainWindow::tr("Clean s&ubfolders…");
+}
 } // namespace
 
 MainWindow::MainWindow(Store *store, Monitor *monitor, QWidget *parent)
@@ -109,12 +117,16 @@ MainWindow::MainWindow(Store *store, Monitor *monitor, QWidget *parent)
     connect(m_list, &FolderListView::editRequested, this, &MainWindow::editFolder);
     connect(m_list, &FolderListView::detailsRequested, this,
             [this](const QUuid &id) {
-                // Cleaning deletes nothing in a Watch folder, so there is nothing to show.
                 const Folder *f = m_store->folder(id);
-                if (f && f->kind == Folder::Kind::Watch)
-                    editFolder(id);
-                else
+                if (!f)
+                    return;
+                // Cleaning deletes nothing in a Watch folder: it has only its subfolders to show.
+                if (f->kind != Folder::Kind::Watch)
                     showCleanDetails(id, CleanDetailsDialog::Tab::Items);
+                else if (f->listsSubfolders())
+                    showCleanDetails(id, CleanDetailsDialog::Tab::Subfolders);
+                else
+                    editFolder(id);
             });
     connect(m_list, &FolderListView::folderContextMenu, this, &MainWindow::showContextMenu);
     connect(m_list, &FolderListView::currentFolderChanged, this, &MainWindow::updateFolderActions);
@@ -265,7 +277,7 @@ void MainWindow::createActions()
         showCleanDetails(currentId(), CleanDetailsDialog::Tab::Items);
     });
     m_itemsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
-    m_subfoldersAction = folder->addAction(tr("Clean s&ubfolders…"), this,
+    m_subfoldersAction = folder->addAction(subfoldersText(nullptr), this,
                                            [this] {
         showCleanDetails(currentId(), CleanDetailsDialog::Tab::Subfolders);
     });
@@ -804,7 +816,8 @@ void MainWindow::updateFolderActions()
                               && r.valid && r.cleanableBytes > 0);
     const Folder *f = m_store->folder(id);
     m_itemsAction->setEnabled(f && f->kind != Folder::Kind::Watch);
-    m_subfoldersAction->setEnabled(f && f->kind == Folder::Kind::Matching);
+    m_subfoldersAction->setEnabled(f && f->listsSubfolders());
+    m_subfoldersAction->setText(subfoldersText(f));
 }
 
 void MainWindow::showAbout()
@@ -1107,12 +1120,12 @@ void MainWindow::addSystemFolders()
     if (dialog.exec() != QDialog::Accepted)
         return;
     for (const SystemFolder &f : dialog.chosen())
-        addFolderPath(f.path, Folder::Kind::Whole, {}, f.name);
+        addFolderPath(f.path, Folder::Kind::Whole, {}, f.name, {}, {}, dialog.subfolders());
 }
 
 void MainWindow::addFolderPath(const QString &path, Folder::Kind kind, const QStringList &typeIds,
                                const QString &name, const QUuid &groupId,
-                               const QStringList &excludes)
+                               const QStringList &excludes, bool subfolders)
 {
     const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
     if (const Folder *existing = m_store->folderWithPath(clean)) {
@@ -1134,6 +1147,7 @@ void MainWindow::addFolderPath(const QString &path, Folder::Kind kind, const QSt
     f.kind = kind;
     f.typeIds = typeIds;
     f.excludes = excludes;
+    f.subfolders = subfolders;
     const QUuid id = m_store->addFolder(f);
     selectFolder(id);
     m_list->setFocus();
@@ -1208,9 +1222,9 @@ void MainWindow::cleanFolder(const QUuid &id, CleanDetailsDialog *from)
         QPushButton *details = f->kind == Folder::Kind::Matching
                                    ? box.addButton(tr("Show items…"), QMessageBox::HelpRole)
                                    : nullptr;
-        // A Matching folder can also be cleaned one subfolder at a time.
+        // A folder that lists its subfolders can also be cleaned one subfolder at a time.
         QPushButton *subfolders =
-            f->kind == Folder::Kind::Matching
+            f->listsSubfolders()
                 ? box.addButton(tr("Clean subfolders…"), QMessageBox::ActionRole)
                 : nullptr;
         QPushButton *ok = CleanChoice::addConfirmButton(box, deletes);
@@ -1238,8 +1252,8 @@ void MainWindow::cleanFolder(const QUuid &id, CleanDetailsDialog *from)
 void MainWindow::showCleanDetails(const QUuid &id, CleanDetailsDialog::Tab tab)
 {
     const Folder *f = m_store->folder(id);
-    if (!f || f->kind == Folder::Kind::Watch
-        || (tab == CleanDetailsDialog::Tab::Subfolders && f->kind != Folder::Kind::Matching))
+    if (!f || (tab == CleanDetailsDialog::Tab::Subfolders ? !f->listsSubfolders()
+                                                          : f->kind == Folder::Kind::Watch))
         return;
     CleanDetailsDialog dialog(m_store, m_monitor, id, tab, this);
     dialog.setConfirmCleaning(m_confirmCleaning);
@@ -1535,12 +1549,13 @@ void MainWindow::showContextMenu(const QUuid &id, const QPoint &globalPos)
         menu.addAction(tr("&Show what cleaning deletes…"), this,
                        [this, id] { showCleanDetails(id, CleanDetailsDialog::Tab::Items); });
     }
-    if (f->kind == Folder::Kind::Matching) {
-        menu.addAction(tr("Clean s&ubfolders…"), this, [this, id] {
+    if (f->listsSubfolders()) {
+        menu.addAction(subfoldersText(f), this, [this, id] {
             showCleanDetails(id, CleanDetailsDialog::Tab::Subfolders);
         });
-        menu.addAction(tr("&Detect types…"), this, [this, id] { detectTypes(id); });
     }
+    if (f->kind == Folder::Kind::Matching)
+        menu.addAction(tr("&Detect types…"), this, [this, id] { detectTypes(id); });
     menu.addSeparator();
     menu.addAction(tr("&Open folder"), this, [this, id] { openFolder(id); });
     menu.addAction(tr("Copy &path"), this, [this, id] { copyPath(id); });

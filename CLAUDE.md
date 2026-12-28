@@ -70,7 +70,8 @@ work in the main checkout's working tree, which stays on `master`.
   "Default" group, which is not special: deleting every group is kept.
 - `src/clean`: `Scanner` (walks a folder, finds what its types match, deletes it; `detect`
   reports per type what each rule-based type would delete, for `DetectDialog`;
-  `scanSubfolder` finds what `scan` would find in one first-level subfolder),
+  `scanSubfolder` finds what `scan` would find in one first-level subfolder, and
+  `scanWholeSubfolder` takes the subfolder itself, for Whole folders),
   `Monitor` (runs scans and cleans on a thread pool, keeps results, free space and warnings;
   reads the disks' free space on a thread of its own, one read at a time, as `QStorageInfo`
   can block on a network drive),
@@ -90,12 +91,17 @@ work in the main checkout's working tree, which stays on `master`.
   `FolderModel`'s roles. `CleanDetailsDialog` has two tabs: Items, an `ItemsView` of the
   folder's last scan (Folder > Show what cleaning deletes, or a double click on the folder's
   row; Enter edits the folder), and Subfolders, a `SubfolderPanel` (Folder > Clean subfolders,
-  Matching folders only), made when the tab is first shown; each menu opens its own tab. Its
+  only for a folder that `Folder::listsSubfolders`: every Matching folder, and a Whole or Watch
+  folder with the setting `Folder::subfolders`, off by default, a check box in `FolderDialog` and
+  `SystemFoldersDialog`), made when the tab is first shown; each menu opens its own tab. Its
   Clean button cleans the whole folder through `MainWindow::cleanFolder`, with the same
   question and `CleanChoice::method`, and is enabled under the same rule as the row's button
   (`CanCleanRole`). The dialog stays open and shows the rescan. `SubfolderPanel`
   lists a folder's first-level subfolders through `SubfolderModel`, which scans and cleans each
-  one on its own thread pool, and asks `Monitor` to rescan the folder after each clean.
+  one on its own thread pool, and asks `Monitor` to rescan the folder after each clean. In a
+  Whole folder a clean deletes the subfolder itself, and `SubfolderModel::clean` checks
+  `unsafeWholeReason` on the folder, not on the subfolder. For a Watch folder the dialog has the
+  Subfolders tab alone, with sizes and nothing to clean.
   For a Whole folder the Items tab's `ItemsView` is in summary mode: the space and the
   number of items in large type, without the list, which can hold thousands of items.
   `ItemsDialog` shows an `ItemsView` alone, for a subfolder or the confirmation box (Show

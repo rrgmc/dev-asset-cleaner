@@ -96,29 +96,39 @@ SubfolderPanel::SubfolderPanel(Store *store, Monitor *monitor, const QUuid &fold
     , m_status(new QLabel(this))
 {
     const Folder *f = m_store->folder(folderId);
-    auto *hint = new QLabel(
-        tr("The folders inside %1. Each Clean button deletes what the folder's types match in "
-           "that subfolder only.")
-            .arg(f ? QDir::toNativeSeparators(f->path) : QString()),
-        this);
+    const Folder::Kind kind = m_model->kind();
+    const QString hintText =
+        kind == Folder::Kind::Watch
+            ? tr("The folders inside %1, with the space each takes on the disk. Files outside "
+                 "the subfolders are not listed.")
+        : kind == Folder::Kind::Whole
+            ? tr("The folders inside %1. Each Clean button deletes that subfolder with everything "
+                 "in it. Files outside the subfolders are not listed.")
+            : tr("The folders inside %1. Each Clean button deletes what the folder's types match "
+                 "in that subfolder only.");
+    auto *hint = new QLabel(hintText.arg(f ? QDir::toNativeSeparators(f->path) : QString()), this);
     hint->setWordWrap(true);
 
     m_proxy->setSourceModel(m_model);
     m_proxy->setSortCaseSensitivity(Qt::CaseInsensitive);
     m_proxy->setDynamicSortFilter(true);
     m_list = new SubfolderListView(m_proxy, this);
-    m_list->onActivated = [this](int row) { showItems(row); };
+    m_list->onActivated = [this](int row) { activateRow(row); };
     m_list->onContextMenu = [this](int row, const QPoint &pos) { showContextMenu(row, pos); };
 
-    // Each entry's data is the role to sort by; the space to clean sorts largest first.
+    // Each entry's data is the role to sort by; the space to clean and the size sort largest
+    // first.
     m_sort->addItem(tr("Name"), int(Qt::DisplayRole));
-    m_sort->addItem(tr("Space to clean"), int(FolderModel::CleanableRole));
+    if (kind == Folder::Kind::Watch)
+        m_sort->addItem(tr("Size"), int(FolderModel::WatchedBytesRole));
+    else
+        m_sort->addItem(tr("Space to clean"), int(FolderModel::CleanableRole));
     auto applySort = [this] {
         const int role = m_sort->currentData().toInt();
         m_proxy->setSortRole(role);
         m_proxy->sort(0, role == Qt::DisplayRole ? Qt::AscendingOrder : Qt::DescendingOrder);
     };
-    // Largest first by default, as the user usually wants the subfolders worth cleaning.
+    // Largest first by default, as the user usually wants the subfolders that take the most.
     m_sort->setCurrentIndex(1);
     connect(m_sort, &QComboBox::currentIndexChanged, this, applySort);
     applySort();
@@ -149,26 +159,35 @@ SubfolderPanel::SubfolderPanel(Store *store, Monitor *monitor, const QUuid &fold
     connect(m_model, &SubfolderModel::cleaned, this, &SubfolderPanel::onCleaned);
     connect(m_model, &QAbstractItemModel::dataChanged, this, &SubfolderPanel::updateStatus);
     connect(m_model, &QAbstractItemModel::modelReset, this, &SubfolderPanel::updateStatus);
+    connect(m_model, &QAbstractItemModel::rowsRemoved, this, &SubfolderPanel::updateStatus);
+    connect(m_model, &SubfolderModel::cleanRefused, this,
+            [this](const QString &name, const QString &reason) {
+                QMessageBox::warning(this, tr("Clean %1").arg(name), reason);
+            });
     updateStatus();
 }
 
 void SubfolderPanel::updateStatus()
 {
     if (m_model->rowCount() == 0) {
-        m_status->setText(tr("The folder has no subfolders."));
+        const QString none = tr("The folder has no subfolders.");
+        m_status->setText(m_message.isEmpty() ? none : m_message + QLatin1Char(' ') + none);
         return;
     }
     if (m_model->isBusy()) {
         m_status->setText(m_message.isEmpty() ? tr("Scanning…") : m_message);
         return;
     }
-    qint64 cleanable = 0;
+    const bool watched = m_model->kind() == Folder::Kind::Watch;
+    qint64 bytes = 0;
     for (int row = 0; row < m_model->rowCount(); ++row) {
-        if (!m_model->isExcluded(row))
-            cleanable += m_model->resultAt(row).cleanableBytes;
+        const ScanResult r = m_model->resultAt(row);
+        bytes += watched ? r.totalBytes : r.cleanableBytes;
     }
-    const QString total = tr("%1 to clean in %n subfolder(s).", nullptr, m_model->rowCount())
-                              .arg(Format::bytes(cleanable));
+    const int n = m_model->rowCount();
+    const QString total = (watched ? tr("%1 used in %n subfolder(s).", nullptr, n)
+                                   : tr("%1 to clean in %n subfolder(s).", nullptr, n))
+                              .arg(Format::bytes(bytes));
     m_status->setText(m_message.isEmpty() ? total : m_message + QLatin1Char(' ') + total);
 }
 
@@ -182,54 +201,72 @@ void SubfolderPanel::cleanRow(int row)
     const CleanMethod method = CleanChoice::method(m_store->settings());
     if (m_confirmCleaning) {
         const bool deletes = CleanChoice::forFolder(method, path) == CleanMethod::Delete;
-        const int n = static_cast<int>(r.items.size());
+        const bool whole = m_model->kind() == Folder::Kind::Whole;
+        const QString nativePath = QDir::toNativeSeparators(path);
+        const QString what = whole ? tr("%1 and everything in it").arg(nativePath)
+                                   : tr("%n folder(s) that the types match in %1", nullptr,
+                                        static_cast<int>(r.items.size()))
+                                         .arg(nativePath);
         const QString question =
-            deletes ? tr("Delete %n folder(s) that the types match in %1, about %2? This cannot "
-                         "be undone.",
-                         nullptr, n)
-                          .arg(QDir::toNativeSeparators(path), Format::bytes(r.cleanableBytes))
-                    : tr("Move %n folder(s) that the types match in %1, about %2, to the %3?",
-                         nullptr, n)
-                          .arg(QDir::toNativeSeparators(path), Format::bytes(r.cleanableBytes),
-                               CleanChoice::trashName());
+            deletes ? tr("Delete %1, about %2? This cannot be undone.")
+                          .arg(what, Format::bytes(r.cleanableBytes))
+                    : tr("Move %1, about %2, to the %3?")
+                          .arg(what, Format::bytes(r.cleanableBytes), CleanChoice::trashName());
         QMessageBox box(QMessageBox::Warning, tr("Clean %1").arg(name), question,
                         QMessageBox::Cancel, this);
-        QPushButton *details = box.addButton(tr("Show items…"), QMessageBox::HelpRole);
+        // In a Whole folder the question already says what goes.
+        QPushButton *details =
+            whole ? nullptr : box.addButton(tr("Show items…"), QMessageBox::HelpRole);
         QPushButton *ok = CleanChoice::addConfirmButton(box, deletes);
         box.setDefaultButton(QMessageBox::Cancel);
         // The Show items button would close the box; reopen it afterwards.
         for (;;) {
             box.exec();
-            if (box.clickedButton() != details)
+            if (!details || box.clickedButton() != details)
                 break;
-            ItemsDialog(name, m_model->pathAt(row), r, this).exec();
+            ItemsDialog(name, path, r, this).exec();
         }
         if (box.clickedButton() != ok)
             return;
     }
-    // The row may have moved while the question was open; the name still finds it.
+    // The row may have moved or gone while the question was open; the name still finds it.
     m_model->clean(m_model->rowOf(name), method);
 }
 
-void SubfolderPanel::showItems(int row)
+void SubfolderPanel::openRow(int row)
 {
     if (row >= 0 && row < m_model->rowCount())
+        QDesktopServices::openUrl(QUrl::fromLocalFile(m_model->pathAt(row)));
+}
+
+void SubfolderPanel::activateRow(int row)
+{
+    if (row < 0 || row >= m_model->rowCount())
+        return;
+    if (m_model->kind() != Folder::Kind::Matching)
+        openRow(row);
+    else
         ItemsDialog(m_model->nameAt(row), m_model->pathAt(row), m_model->resultAt(row), this).exec();
 }
 
 void SubfolderPanel::showContextMenu(int row, const QPoint &globalPos)
 {
     const QModelIndex index = m_model->index(row);
+    // Rows can go while the menu is open, so its commands find theirs by name.
+    const auto current = [this, name = m_model->nameAt(row)] { return m_model->rowOf(name); };
     QMenu menu(this);
-    menu.addAction(tr("&Clean…"), this, [this, row] { cleanRow(row); })
-        ->setEnabled(index.data(FolderModel::CanCleanRole).toBool());
-    menu.addAction(tr("&Rescan"), this, [this, row] { m_model->rescan(row); })
+    if (m_model->kind() != Folder::Kind::Watch) {
+        menu.addAction(tr("&Clean…"), this, [this, current] { cleanRow(current()); })
+            ->setEnabled(index.data(FolderModel::CanCleanRole).toBool());
+    }
+    menu.addAction(tr("&Rescan"), this, [this, current] { m_model->rescan(current()); })
         ->setEnabled(!index.data(FolderModel::BusyRole).toBool());
-    menu.addAction(tr("&Show what cleaning deletes…"), this, [this, row] { showItems(row); });
+    if (m_model->kind() == Folder::Kind::Matching) {
+        menu.addAction(tr("&Show what cleaning deletes…"), this,
+                       [this, current] { activateRow(current()); });
+    }
     menu.addSeparator();
-    menu.addAction(tr("&Open folder"), this, [this, row] {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(m_model->pathAt(row)));
-    });
+    menu.addAction(tr("&Open folder"), this, [this, current] { openRow(current()); });
     menu.exec(globalPos);
 }
 

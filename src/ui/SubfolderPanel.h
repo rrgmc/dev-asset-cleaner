@@ -12,9 +12,9 @@ class SubfolderListView;
 class SubfolderModel;
 struct CleanResult;
 
-// Lists the first-level subfolders of a Matching folder as the main window lists folders, each
-// with what cleaning would free in it and a Clean button, so the user can clean the folder one
-// subfolder at a time. Asks Monitor to rescan the folder after each clean. A tab of
+// Lists the first-level subfolders of a folder as the main window lists folders, each with what
+// cleaning would free in it and a Clean button, so the user can clean the folder one subfolder at
+// a time. For a Watch folder, each has its size instead, and nothing can be cleaned. Asks Monitor to rescan the folder after each clean. A tab of
 // CleanDetailsDialog.
 class SubfolderPanel : public QWidget
 {
@@ -31,7 +31,10 @@ public:
     void cleanRow(int row);
 
 private:
-    void showItems(int row);
+    // Shows what cleaning the subfolder deletes or, when that is all of it or nothing (Whole and
+    // Watch folders), opens the subfolder.
+    void activateRow(int row);
+    void openRow(int row);
     void showContextMenu(int row, const QPoint &globalPos);
     void onCleaned(const QString &name, const CleanResult &result);
     void updateStatus();

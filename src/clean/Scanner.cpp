@@ -232,6 +232,17 @@ ScanResult scanWhole(const QString &path, const CancelCheck &canceled, const QSt
     });
 }
 
+ScanResult scanWholeSubfolder(const QString &path, const QString &name, const CancelCheck &canceled)
+{
+    const QString subPath = QDir(path).filePath(name);
+    return runScan(subPath, canceled, [&](ScanResult &result) {
+        if (isLink(QFileInfo(subPath)))
+            return;
+        result.totalBytes = result.cleanableBytes = treeSize(subPath, canceled);
+        result.items.append(ScanItem{subPath, result.totalBytes});
+    });
+}
+
 ScanResult scanWatched(const QString &path, const CancelCheck &canceled)
 {
     return runScan(path, canceled, [&](ScanResult &result) {

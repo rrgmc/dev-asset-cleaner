@@ -32,7 +32,7 @@ FolderDialog::FolderDialog(Store *store, const Folder &folder, QWidget *parent)
     , m_inWarnings(new QCheckBox(tr("&Include this folder in the warnings"), this))
 {
     setWindowTitle(tr("Folder"));
-    resize(520, folder.kind == Folder::Kind::Matching ? 580 : 320);
+    resize(520, folder.kind == Folder::Kind::Matching ? 580 : 350);
 
     auto *browse = new QPushButton(tr("&Browse…"), this);
     connect(browse, &QPushButton::clicked, this, &FolderDialog::browse);
@@ -64,6 +64,19 @@ FolderDialog::FolderDialog(Store *store, const Folder &folder, QWidget *parent)
         watched ? tr("Whether this folder's warning size can make the tray icon warn and notify.")
                 : tr("Whether this folder's space to clean, and its own warning size, can make "
                      "the tray icon warn and notify."));
+
+    // A Matching folder always lists its subfolders.
+    if (folder.kind != Folder::Kind::Matching) {
+        m_subfolders = new QCheckBox(watched ? tr("Show the size of each &subfolder")
+                                             : tr("Show and clean &subfolders one by one"),
+                                     this);
+        m_subfolders->setChecked(folder.subfolders);
+        m_subfolders->setToolTip(
+            watched ? tr("Adds a list of the folders directly inside this one, with the space each "
+                         "takes. Double-click the folder to see it.")
+                    : tr("Adds a Subfolders tab to what cleaning deletes, with a Clean button for "
+                         "each folder directly inside this one."));
+    }
 
     m_excludes->setWordWrap(true);
     m_excludes->setTextFormat(Qt::PlainText);
@@ -98,6 +111,8 @@ FolderDialog::FolderDialog(Store *store, const Folder &folder, QWidget *parent)
     }
     form->addRow(watched ? tr("&Warn above, size:") : tr("&Warn above, to clean:"), m_warn);
     form->addRow(QString(), m_inWarnings);
+    if (m_subfolders)
+        form->addRow(QString(), m_subfolders);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_ok = buttons->button(QDialogButtonBox::Ok);
@@ -128,6 +143,8 @@ Folder FolderDialog::folder() const
     }
     f.warnBytes = m_warn->bytes();
     f.inWarnings = m_inWarnings->isChecked();
+    if (m_subfolders)
+        f.subfolders = m_subfolders->isChecked();
     return f;
 }
 

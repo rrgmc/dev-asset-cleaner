@@ -84,6 +84,11 @@ ScanResult scanSubfolder(const QString &path, const QString &name, const QList<C
 ScanResult scanWhole(const QString &path, const CancelCheck &canceled = {},
                      const QStringList &excludes = {});
 
+// Scans the first-level subfolder `name` of a Whole folder at `path`: its one item is the
+// subfolder itself, with everything in it. Excludes and links are treated as in scanSubfolder().
+ScanResult scanWholeSubfolder(const QString &path, const QString &name,
+                              const CancelCheck &canceled = {});
+
 // Measures a Watch folder at `path`. The result has only a total size: no items, and nothing to
 // clean. Unlike the other scans, it counts the space files take on the disk, because disk images
 // are often sparse: their file size can be many times that.

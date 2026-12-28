@@ -43,9 +43,10 @@ public:
 
     // Adds a folder of this kind, with the given types and excluded first-level subfolders, to
     // a group (by default the current one), or selects it when it is in a group already.
+    // `subfolders` is Folder::subfolders.
     void addFolderPath(const QString &path, Folder::Kind kind, const QStringList &typeIds = {},
                        const QString &name = {}, const QUuid &groupId = {},
-                       const QStringList &excludes = {});
+                       const QStringList &excludes = {}, bool subfolders = false);
     // Shows the folder's group, if it is not shown, and selects the folder.
     void selectFolder(const QUuid &id);
 
@@ -115,7 +116,8 @@ private:
     // Asks, then cleans the folder. `from` is the CleanDetailsDialog that asked, if any: the
     // question opens over it, and its Clean subfolders button switches its tab.
     void cleanFolder(const QUuid &id, CleanDetailsDialog *from = nullptr);
-    // Opens CleanDetailsDialog on `tab`; the Subfolders tab only for a Matching folder.
+    // Opens CleanDetailsDialog on `tab`; the Subfolders tab only for a folder that lists them, and
+    // the Items tab not for a Watch folder.
     void showCleanDetails(const QUuid &id, CleanDetailsDialog::Tab tab);
     // Cleans the selected groups' folders, or every folder.
     void cleanAll(bool everything = false);
@@ -172,7 +174,7 @@ private:
     QList<QAction *> m_addActions;     // need a group to add to
     QAction *m_cleanAction = nullptr;
     QAction *m_itemsAction = nullptr;       // not for Watch folders
-    QAction *m_subfoldersAction = nullptr;  // Matching folders only
+    QAction *m_subfoldersAction = nullptr;  // folders that list their subfolders
     QAction *m_cleanAllAction = nullptr;       // the selected groups
     QAction *m_cleanEverythingAction = nullptr;
     QMenu *m_moveMenu = nullptr;

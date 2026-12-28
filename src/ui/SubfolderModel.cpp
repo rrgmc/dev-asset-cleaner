@@ -7,9 +7,33 @@
 #include <QDir>
 
 #include <algorithm>
+#include <functional>
 
 namespace {
 constexpr int MaxThreads = 2;  // as Monitor: scans are bound by the disk
+
+using SubfolderScan = std::function<ScanResult(const CancelCheck &)>;
+
+// Scans the subfolder as its folder's kind says, with copies of what that needs, for another
+// thread.
+SubfolderScan subfolderScan(const Store *store, const Folder &f, const QString &name, bool excluded)
+{
+    if (f.kind == Folder::Kind::Watch) {
+        return [path = QDir(f.path).filePath(name)](const CancelCheck &canceled) {
+            return Scanner::scanWatched(path, canceled);
+        };
+    }
+    if (f.kind == Folder::Kind::Whole && !excluded) {
+        return [path = f.path, name](const CancelCheck &canceled) {
+            return Scanner::scanWholeSubfolder(path, name, canceled);
+        };
+    }
+    // An excluded subfolder is only sized: with no types, its scan finds nothing to delete.
+    return [path = f.path, name, types = excluded ? QList<CleanerType>{} : store->typesFor(f)](
+               const CancelCheck &canceled) {
+        return Scanner::scanSubfolder(path, name, types, canceled);
+    };
+}
 }
 
 SubfolderModel::SubfolderModel(Store *store, Monitor *monitor, const QUuid &folderId,
@@ -19,11 +43,18 @@ SubfolderModel::SubfolderModel(Store *store, Monitor *monitor, const QUuid &fold
     , m_monitor(monitor)
     , m_folderId(folderId)
 {
+    if (const Folder *f = m_store->folder(folderId))
+        m_kind = f->kind;
     m_pool.setMaxThreadCount(MaxThreads);
     // Cleaning the whole folder disables the rows' Clean buttons.
     connect(m_monitor, &Monitor::folderChanged, this, [this](const QUuid &id) {
         if (id == m_folderId && !m_rows.isEmpty())
             emit dataChanged(index(0), index(rowCount() - 1));
+    });
+    // Cleaning the whole folder changed what is in the subfolders, or took them.
+    connect(m_monitor, &Monitor::cleaned, this, [this](const QUuid &id) {
+        if (id == m_folderId)
+            rescanAll();
     });
     reload();
 }
@@ -70,6 +101,8 @@ QVariant SubfolderModel::data(const QModelIndex &index, int role) const
         return QString();
     case FolderModel::CleanableRole:
         return r.result.cleanableBytes;
+    case FolderModel::WatchedBytesRole:
+        return m_kind == Folder::Kind::Watch ? QVariant(r.result.totalBytes) : QVariant();
     case FolderModel::ScannedRole:
         return r.result.valid;
     case FolderModel::BusyRole:
@@ -129,7 +162,7 @@ void SubfolderModel::reload()
     cancelAll();
     beginResetModel();
     m_rows.clear();
-    if (const Folder *f = m_store->folder(m_folderId); f && f->kind == Folder::Kind::Matching) {
+    if (const Folder *f = m_store->folder(m_folderId); f && f->listsSubfolders()) {
         // Links are left out: scans never follow them, so there is nothing to clean in one.
         const QFileInfoList entries = QDir(f->path).entryInfoList(
             QDir::Dirs | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot | QDir::NoSymLinks,
@@ -140,7 +173,9 @@ void SubfolderModel::reload()
             Row r;
             r.name = e.fileName();
             r.path = e.filePath();
-            r.excluded = f->excludes.contains(r.name, Qt::CaseInsensitive);
+            // Nothing in a Watch folder is cleaned, so excludes mean nothing there.
+            r.excluded = f->kind != Folder::Kind::Watch
+                         && f->excludes.contains(r.name, Qt::CaseInsensitive);
             m_rows.append(r);
         }
     }
@@ -161,8 +196,19 @@ void SubfolderModel::rescanAll()
 
 void SubfolderModel::clean(int row, CleanMethod method)
 {
-    if (row < 0 || row >= m_rows.size() || m_rows.at(row).excluded || folderCleaning())
+    const Folder *f = m_store->folder(m_folderId);
+    if (!f || f->kind == Folder::Kind::Watch || row < 0 || row >= m_rows.size()
+        || m_rows.at(row).excluded || folderCleaning())
         return;
+    if (f->kind == Folder::Kind::Whole) {
+        // The folder's own path decides: a subfolder of the home folder is as unsafe as the home
+        // folder itself.
+        const QString reason = Scanner::unsafeWholeReason(f->path);
+        if (!reason.isEmpty()) {
+            emit cleanRefused(m_rows.at(row).name, reason);
+            return;
+        }
+    }
     start(row, method);
 }
 
@@ -170,7 +216,7 @@ void SubfolderModel::start(int row, std::optional<CleanMethod> method)
 {
     const bool cleaning = method.has_value();
     const Folder *f = m_store->folder(m_folderId);
-    if (!f || f->kind != Folder::Kind::Matching || row < 0 || row >= m_rows.size())
+    if (!f || !f->listsSubfolders() || row < 0 || row >= m_rows.size())
         return;
     Row &r = m_rows[row];
     if (r.state != Monitor::State::Idle)
@@ -178,19 +224,17 @@ void SubfolderModel::start(int row, std::optional<CleanMethod> method)
     r.state = cleaning ? Monitor::State::Cleaning : Monitor::State::Scanning;
     r.cancel = std::make_shared<std::atomic_bool>(false);
     const int generation = ++r.generation;
-    // An excluded subfolder is only sized: with no types, its scan finds nothing to delete.
-    const QList<CleanerType> types = r.excluded ? QList<CleanerType>{} : m_store->typesFor(*f);
+    const SubfolderScan scan = subfolderScan(m_store, *f, r.name, r.excluded);
     const auto cancel = r.cancel;
-    m_pool.start([this, parent = f->path, name = r.name, types, cancel, generation, cleaning,
-                  method] {
+    m_pool.start([this, name = r.name, scan, cancel, generation, cleaning, method] {
         const CancelCheck canceled = [cancel] { return cancel->load(); };
-        ScanResult result = Scanner::scanSubfolder(parent, name, types, canceled);
+        ScanResult result = scan(canceled);
         CleanResult cleanResult;
         if (cleaning) {
             // The scan just above is the fresh one cleaning needs: delete what it found.
             if (result.valid && result.error.isEmpty())
                 cleanResult = Scanner::clean(result.items, *method, canceled);
-            result = Scanner::scanSubfolder(parent, name, types, canceled);
+            result = scan(canceled);
         }
         QMetaObject::invokeMethod(this, [this, name, generation, result, cleanResult, cleaning] {
             finish(name, generation, result, cleaning ? &cleanResult : nullptr);
@@ -209,7 +253,14 @@ void SubfolderModel::finish(const QString &name, int generation, const ScanResul
     r.state = Monitor::State::Idle;
     if (result.valid)
         r.result = result;
-    emit dataChanged(index(row), index(row));
+    if (!result.error.isEmpty() && !QFileInfo::exists(r.path)) {
+        // Cleaned as a whole, or deleted by something else.
+        beginRemoveRows({}, row, row);
+        m_rows.removeAt(row);
+        endRemoveRows();
+    } else {
+        emit dataChanged(index(row), index(row));
+    }
     if (cleanResult)
         emit cleaned(name, *cleanResult);
 }
