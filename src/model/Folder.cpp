@@ -5,7 +5,7 @@
 
 QList<Folder::Kind> Folder::kinds()
 {
-    return {Kind::Matching, Kind::Whole};
+    return {Kind::Matching, Kind::Whole, Kind::Watch};
 }
 
 QString Folder::kindId(Kind kind)
@@ -13,6 +13,8 @@ QString Folder::kindId(Kind kind)
     switch (kind) {
     case Kind::Whole:
         return QStringLiteral("whole");
+    case Kind::Watch:
+        return QStringLiteral("watch");
     case Kind::Matching:
         break;
     }
@@ -24,6 +26,8 @@ QString Folder::kindName(Kind kind)
     switch (kind) {
     case Kind::Whole:
         return QCoreApplication::translate("Folder", "Whole folder");
+    case Kind::Watch:
+        return QCoreApplication::translate("Folder", "Watch only");
     case Kind::Matching:
         break;
     }
@@ -37,6 +41,10 @@ QString Folder::kindDescription(Kind kind)
         return QCoreApplication::translate(
             "Folder", "Deletes everything inside the folder. The folder itself stays. For caches "
                       "and download folders.");
+    case Kind::Watch:
+        return QCoreApplication::translate(
+            "Folder", "Never deletes anything. The app only shows how much space the folder takes "
+                      "on the disk, and can warn when it grows too large.");
     case Kind::Matching:
         break;
     }
@@ -52,9 +60,10 @@ QJsonObject Folder::toJson() const
         {QStringLiteral("name"), name},
         {QStringLiteral("path"), path},
         {QStringLiteral("kind"), kindId(kind)},
-        // A Whole folder writes no types, which older versions read as "Folder contents".
+        // Only a Matching folder writes types; older versions read a Whole folder without them as
+        // "Folder contents".
         {QStringLiteral("types"),
-         QJsonArray::fromStringList(kind == Kind::Whole ? QStringList() : typeIds)},
+         QJsonArray::fromStringList(kind == Kind::Matching ? typeIds : QStringList())},
         // JSON numbers are doubles, exact for whole numbers up to 2^53 bytes.
         {QStringLiteral("warnBytes"), static_cast<double>(warnBytes)},
         {QStringLiteral("excludes"), QJsonArray::fromStringList(excludes)},
@@ -87,7 +96,7 @@ Folder Folder::fromJson(const QJsonObject &obj)
             f.excludes.append(v.toString());
     }
     f.inWarnings = obj.value(QStringLiteral("inWarnings")).toBool(true);
-    if (f.kind == Kind::Whole)
+    if (f.kind != Kind::Matching)
         f.typeIds.clear();
     return f;
 }

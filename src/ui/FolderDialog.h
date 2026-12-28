@@ -13,7 +13,8 @@ class SizeSpinBox;
 class Store;
 
 // Edits a folder: its name, path, cleaner types (Matching folders only), excluded subfolders
-// warning size, and whether it counts in the warnings. The kind is shown but cannot change: it is chosen when the folder is added.
+// (not for Watch folders), warning size, and whether it counts in the warnings. The kind is shown
+// but cannot change: it is chosen when the folder is added.
 class FolderDialog : public QDialog
 {
     Q_OBJECT

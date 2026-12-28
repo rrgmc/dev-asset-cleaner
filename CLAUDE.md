@@ -53,10 +53,13 @@ work in the main checkout's working tree, which stays on `master`.
 
 - `src/model`: `CleanerType` (rules and the built-in types), `Group`, `Folder`, `Store` (JSON
   persistence, debounced atomic saves). No widgets. A folder's `Folder::Kind` says what
-  cleaning deletes: everything in it (`Whole`) or what its types match (`Matching`). The kind
-  is chosen when the folder is added (Add > Folder, or Add > Matching folders through
-  `DetectDialog`) and never changes afterwards: `FolderDialog` only shows it, and
-  `DetectDialog` refuses a Whole folder's path. More kinds may come; each needs an entry in
+  cleaning deletes: everything in it (`Whole`), what its types match (`Matching`) or nothing
+  (`Watch`). The kind is chosen when the folder is added (Add > Folder, Add > Watch-only folder,
+  or Add > Matching folders through `DetectDialog`) and never changes afterwards: `FolderDialog`
+  only shows it, and `DetectDialog` refuses the path of a folder of another kind.
+  A Watch folder has a total size and never anything to clean: `Monitor::clean` refuses it and
+  `cleanAll` skips it. `Scanner::scanWatched` measures space on the disk (`DiskSize`), because
+  sparse disk images report many times what they use. More kinds may come; each needs an entry in
   `Folder::kinds`, its id, name and description, its scan in `Monitor`'s `folderScan`, and a
   way to add it. An unknown kind id loads as `Matching`, which deletes
   nothing without types. Every folder belongs to a group
@@ -111,8 +114,9 @@ work in the main checkout's working tree, which stays on `master`.
   button) lists every disk that holds a monitored folder, with a check box that takes the disk
   out of the free space warning (`Settings::freeAlertOffDisks`); the status bar shows only the
   disks at a warning level, in the most serious level's colour. The UI shows only the
-  space to clean, never a folder's total size; the warning limits (`Folder::warnBytes`,
-  `Settings::cleanAlert`) also measure the space to clean.
+  space to clean, never a folder's total size, except for a Watch folder, which shows only its
+  size (`WatchedBytesRole`). `Settings::cleanAlert` measures the space to clean, and
+  `Folder::warnBytes` what `Monitor::measuredBytes` gives.
 - Warnings: `Settings::cleanAlert` (space to clean in the folders in the warnings) and `freeAlert` (free space
   per disk) are each an `Alert` (`src/model/Alert.h`): three limits for the levels Low, Medium
   and High (0 turns a level off) and the level from which the tray notifies. Clean levels
@@ -166,8 +170,8 @@ work in the main checkout's working tree, which stays on `master`.
   built-in rules, and a test checks that.
 - Missing JSON fields must keep old data loading: new fields need defaults in `fromJson` and
   `Store::load`. Sizes are stored as JSON numbers (doubles), exact up to 2^53 bytes.
-- Sizes are file sizes in decimal units (`Format::bytes`), not disk blocks; hard links count
-  once per link.
+- Sizes are file sizes in decimal units (`Format::bytes`), not disk blocks, except for Watch
+  folders; hard links count once per link.
 - The folder filter matches paths as well as names. Tests that filter must use text that
   cannot occur in a temporary folder name.
 - Code that only one platform compiles goes in a file of its own behind one header:

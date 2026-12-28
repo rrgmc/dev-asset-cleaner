@@ -59,9 +59,11 @@ FolderDialog::FolderDialog(Store *store, const Folder &folder, QWidget *parent)
 
     m_warn->setBytes(folder.warnBytes);
     m_inWarnings->setChecked(folder.inWarnings);
+    const bool watched = folder.kind == Folder::Kind::Watch;
     m_inWarnings->setToolTip(
-        tr("Whether this folder's space to clean, and its own warning size, can make the tray "
-           "icon warn and notify."));
+        watched ? tr("Whether this folder's warning size can make the tray icon warn and notify.")
+                : tr("Whether this folder's space to clean, and its own warning size, can make "
+                     "the tray icon warn and notify."));
 
     m_excludes->setWordWrap(true);
     m_excludes->setTextFormat(Qt::PlainText);
@@ -89,7 +91,12 @@ FolderDialog::FolderDialog(Store *store, const Folder &folder, QWidget *parent)
     excludeLabel->setBuddy(chooseExcludes);
     form->addRow(excludeLabel, excludeRow);
     form->addRow(QString(), excludeHint);
-    form->addRow(tr("&Warn above, to clean:"), m_warn);
+    // Cleaning never touches a Watch folder, so there is nothing to exclude.
+    if (watched) {
+        form->setRowVisible(excludeRow, false);
+        form->setRowVisible(excludeHint, false);
+    }
+    form->addRow(watched ? tr("&Warn above, size:") : tr("&Warn above, to clean:"), m_warn);
     form->addRow(QString(), m_inWarnings);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);

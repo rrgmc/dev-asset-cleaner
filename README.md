@@ -26,10 +26,12 @@ Download the latest version from the
    - **Matching folders** for a folder of projects. The app searches it, shows which kinds of
      project it found and how much each would free, and adds the folder with the ones you keep.
    - **Folder** for a folder whose whole contents can go, such as a cache or a downloads folder.
+   - **Watch-only folder** for a folder to keep an eye on and never clean, such as disk images or
+     an app's data.
    - A tool cache it found on this computer, such as the npm, Go or Gradle cache.
    - **Add system folders** for the Recycle Bin or Trash and other system caches that are safe
      to empty.
-2. Each row shows how much space cleaning would free. Click its **Clean** button.
+2. Each row shows how much space cleaning would free, or how much a watch-only folder uses. Click its **Clean** button.
 3. The app asks first, and **Show items** lists what will be removed.
 
 Close the window and the app keeps running in the system tray (the menu bar on macOS). It
@@ -37,12 +39,14 @@ scans your folders again every 30 minutes.
 
 ## What gets deleted
 
-Each folder is one of two kinds, chosen when you add it:
+Each folder is one of three kinds, chosen when you add it:
 
 - **Matching folders:** only the build outputs and dependencies of the projects inside are
   deleted, at any depth. Your source files stay.
 - **Whole folder:** everything inside is deleted, but the folder itself stays. The app refuses
   to do this to a drive's root, your home folder or any folder above it.
+- **Watch only:** nothing is ever deleted. The row shows the space the folder takes on the disk
+  and has no Clean button, and **Clean everything** leaves the folder alone.
 
 To keep a project untouched, add it to the folder's **excludes** in the folder's settings.
 
@@ -82,7 +86,7 @@ a Rust project is left alone. To add your own rules, open **Tools > Cleaner type
   each level starts, and the level from which you get a notification, in Settings. The tray
   icon shows the space to clean as a circle on the left and free space as a triangle on the
   right, in the colour of the level, and its menu lists the reasons at the top. A folder can
-  also have its own limit. To leave a folder out of the warnings, edit it and clear **Include
+  also have its own limit: on its space to clean, or on its size when it is watch-only. To leave a folder out of the warnings, edit it and clear **Include
   this folder in the warnings**; the list then tags it "not in warnings", and the toolbar adds
   the space to clean in the folders that count. **Free space** shows
   the free space on each disk; uncheck a disk there to leave it out of the warning.

@@ -6,6 +6,8 @@
 
 #include <QDir>
 
+#include <limits>
+
 FolderModel::FolderModel(Store *store, Monitor *monitor, QObject *parent)
     : QAbstractListModel(parent)
     , m_store(store)
@@ -83,12 +85,13 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
     case BusyRole:
         return state != Monitor::State::Idle;
     case WarningRole:
-        return !result.error.isEmpty()
-               || (f->inWarnings && f->warnBytes > 0 && result.cleanableBytes > f->warnBytes);
+        return !result.error.isEmpty() || m_monitor->overOwnLimit(*f);
     case CanCleanRole:
         return state == Monitor::State::Idle && result.valid && result.cleanableBytes > 0;
     case OutOfWarningsRole:
         return !f->inWarnings;
+    case WatchedBytesRole:
+        return f->kind == Folder::Kind::Watch ? QVariant(result.totalBytes) : QVariant();
     default:
         return {};
     }
@@ -165,7 +168,14 @@ QList<QUuid> FolderModel::sortedIds() const
             const Folder *f = m_store->folder(id);
             return f ? f->name : QString();
         },
-        [this](const QUuid &id) { return m_monitor->result(id).cleanableBytes; });
+        [this](const QUuid &id) {
+            const ScanResult r = m_monitor->result(id);
+            const Folder *f = m_store->folder(id);
+            // Watch folders have nothing to clean: they come last, the largest first.
+            if (f && f->kind == Folder::Kind::Watch)
+                return std::numeric_limits<qint64>::min() + r.totalBytes;
+            return r.cleanableBytes;
+        });
 }
 
 void FolderModel::resort()

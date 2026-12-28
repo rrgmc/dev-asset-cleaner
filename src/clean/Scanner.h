@@ -84,6 +84,11 @@ ScanResult scanSubfolder(const QString &path, const QString &name, const QList<C
 ScanResult scanWhole(const QString &path, const CancelCheck &canceled = {},
                      const QStringList &excludes = {});
 
+// Measures a Watch folder at `path`. The result has only a total size: no items, and nothing to
+// clean. Unlike the other scans, it counts the space files take on the disk, because disk images
+// are often sparse: their file size can be many times that.
+ScanResult scanWatched(const QString &path, const CancelCheck &canceled = {});
+
 // Finds which of `types` apply to `path`: walks it once with the rules of every type and
 // reports, per type, what it would delete. A folder that several types match counts for each
 // of them. `excludes` works as in scan(). Detection never suggests a Whole folder.

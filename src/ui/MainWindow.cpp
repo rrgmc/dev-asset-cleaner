@@ -108,7 +108,14 @@ MainWindow::MainWindow(Store *store, Monitor *monitor, QWidget *parent)
             [this](const QUuid &id) { cleanFolder(id); });
     connect(m_list, &FolderListView::editRequested, this, &MainWindow::editFolder);
     connect(m_list, &FolderListView::detailsRequested, this,
-            [this](const QUuid &id) { showCleanDetails(id, CleanDetailsDialog::Tab::Items); });
+            [this](const QUuid &id) {
+                // Cleaning deletes nothing in a Watch folder, so there is nothing to show.
+                const Folder *f = m_store->folder(id);
+                if (f && f->kind == Folder::Kind::Watch)
+                    editFolder(id);
+                else
+                    showCleanDetails(id, CleanDetailsDialog::Tab::Items);
+            });
     connect(m_list, &FolderListView::folderContextMenu, this, &MainWindow::showContextMenu);
     connect(m_list, &FolderListView::currentFolderChanged, this, &MainWindow::updateFolderActions);
     connect(m_list, &FolderListView::filesDropped, this, [this](const QStringList &paths) {
@@ -221,11 +228,14 @@ MainWindow::~MainWindow()
 void MainWindow::createActions()
 {
     QMenu *file = menuBar()->addMenu(tr("&File"));
-    QAction *add = file->addAction(tr("Add &folder…"), this, &MainWindow::addFolder);
+    QAction *add = file->addAction(tr("Add &folder…"), this,
+                                   [this] { addFolder(Folder::Kind::Whole); });
     add->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
     QAction *detect = file->addAction(tr("Add &matching folders…"), this,
                                       [this] { detectTypes(); });
     detect->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+    QAction *watch = file->addAction(tr("Add &watch-only folder…"), this,
+                                     [this] { addFolder(Folder::Kind::Watch); });
     QAction *system =
         file->addAction(tr("Add &system folders…"), this, &MainWindow::addSystemFolders);
     QMenu *addKnown = file->addMenu(tr("Add a &tool cache"));
@@ -238,7 +248,7 @@ void MainWindow::createActions()
         m_filter->selectAll();
     });
     find->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_F));
-    m_addActions << add << detect << system << addKnown->menuAction();
+    m_addActions << add << detect << watch << system << addKnown->menuAction();
     file->addSeparator();
     QAction *hide = file->addAction(tr("&Hide window"), this, &MainWindow::hideWindow);
     hide->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_W));
@@ -251,10 +261,10 @@ void MainWindow::createActions()
     m_cleanAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
     QAction *rescan = folder->addAction(tr("&Rescan"), this, &MainWindow::rescanFolder);
     rescan->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
-    QAction *items = folder->addAction(tr("&Show what cleaning deletes…"), this, [this] {
+    m_itemsAction = folder->addAction(tr("&Show what cleaning deletes…"), this, [this] {
         showCleanDetails(currentId(), CleanDetailsDialog::Tab::Items);
     });
-    items->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
+    m_itemsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
     m_subfoldersAction = folder->addAction(tr("Clean s&ubfolders…"), this,
                                            [this] {
         showCleanDetails(currentId(), CleanDetailsDialog::Tab::Subfolders);
@@ -289,7 +299,7 @@ void MainWindow::createActions()
         m_list->selectId(id);
     });
     down->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Down));
-    m_folderActions << rescan << items << open << copy << m_moveMenu->menuAction() << edit << remove;
+    m_folderActions << rescan << open << copy << m_moveMenu->menuAction() << edit << remove;
     m_folderMoveActions << up << down;
 
     QMenu *groupMenu = menuBar()->addMenu(tr("&Group"));
@@ -380,10 +390,13 @@ void MainWindow::createActions()
             menu->clear();
             menu->addAction(tr("Group"), this, &MainWindow::addGroup);
             menu->addSeparator();
-            menu->addAction(tr("Folder…"), this, &MainWindow::addFolder)
+            menu->addAction(tr("Folder…"), this, [this] { addFolder(Folder::Kind::Whole); })
                 ->setToolTip(Folder::kindDescription(Folder::Kind::Whole));
             menu->addAction(tr("Matching folders…"), this, [this] { detectTypes(); })
                 ->setToolTip(Folder::kindDescription(Folder::Kind::Matching));
+            menu->addAction(tr("Watch-only folder…"), this,
+                            [this] { addFolder(Folder::Kind::Watch); })
+                ->setToolTip(Folder::kindDescription(Folder::Kind::Watch));
             menu->setToolTipsVisible(true);
             menu->addAction(tr("System folders…"), this, &MainWindow::addSystemFolders);
             menu->addSeparator();
@@ -587,6 +600,8 @@ void MainWindow::updateTray()
                 detail = r.error;
             else if (!r.valid)
                 detail = tr("not scanned");
+            else if (f.kind == Folder::Kind::Watch)
+                detail = tr("%1 used").arg(Format::bytes(r.totalBytes));
             else
                 detail = tr("%1 to clean").arg(Format::bytes(r.cleanableBytes));
             break;
@@ -656,9 +671,17 @@ void MainWindow::updateTray()
                          .arg(worst->name, severityName(warnings.freeLevel)));
     }
     if (rises(warnings.cleanLevel, m_lastCleanLevel, settings.cleanAlert.notifyFrom)) {
-        notes.append(tr("%1 can be cleaned in the monitored folders (%2).")
-                         .arg(Format::bytes(m_monitor->warningCleanableBytes()),
-                              severityName(warnings.cleanLevel)));
+        // Watch folders over their own limit raise the level without any space to clean.
+        const QStringList watched = watchedReasons(warnings);
+        if (settings.cleanAlert.levelFor(m_monitor->warningCleanableBytes(), Alert::Direction::Above)
+                == Severity::None
+            && watched.size() == warnings.largeFolders.size()) {
+            notes.append(watched);
+        } else {
+            notes.append(tr("%1 can be cleaned in the monitored folders (%2).")
+                             .arg(Format::bytes(m_monitor->warningCleanableBytes()),
+                                  severityName(warnings.cleanLevel)));
+        }
     }
     m_lastFreeLevel = warnings.freeLevel;
     m_lastCleanLevel = warnings.cleanLevel;
@@ -687,9 +710,23 @@ QStringList MainWindow::warningReasons() const
                                 limit(settings.cleanAlert, totalLevel), severityName(totalLevel)));
     }
     for (const QUuid &id : warnings.largeFolders) {
-        if (const Folder *f = m_store->folder(id))
+        const Folder *f = m_store->folder(id);
+        if (f && f->kind != Folder::Kind::Watch)
             reasons.append(tr("%1 has %2 to clean, more than %3.")
                                .arg(f->name, Format::bytes(m_monitor->result(id).cleanableBytes),
+                                    Format::bytes(f->warnBytes)));
+    }
+    return reasons + watchedReasons(warnings);
+}
+
+QStringList MainWindow::watchedReasons(const Warnings &warnings) const
+{
+    QStringList reasons;
+    for (const QUuid &id : warnings.largeFolders) {
+        const Folder *f = m_store->folder(id);
+        if (f && f->kind == Folder::Kind::Watch)
+            reasons.append(tr("%1 uses %2, more than %3.")
+                               .arg(f->name, Format::bytes(m_monitor->measuredBytes(*f)),
                                     Format::bytes(f->warnBytes)));
     }
     return reasons;
@@ -766,6 +803,7 @@ void MainWindow::updateFolderActions()
     m_cleanAction->setEnabled(hasFolder && m_monitor->state(id) == Monitor::State::Idle
                               && r.valid && r.cleanableBytes > 0);
     const Folder *f = m_store->folder(id);
+    m_itemsAction->setEnabled(f && f->kind != Folder::Kind::Watch);
     m_subfoldersAction->setEnabled(f && f->kind == Folder::Kind::Matching);
 }
 
@@ -998,19 +1036,19 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     return QMainWindow::eventFilter(watched, event);
 }
 
-void MainWindow::addFolder()
+void MainWindow::addFolder(Folder::Kind kind)
 {
     const QUuid groupId = currentGroup();
     if (groupId.isNull()) {
         showMessage(tr("Add a group first."));
         return;
     }
-    const QString dir = QFileDialog::getExistingDirectory(this, tr("Add folder"));
+    const QString dir = QFileDialog::getExistingDirectory(
+        this, kind == Folder::Kind::Watch ? tr("Add watch-only folder") : tr("Add folder"));
     if (dir.isEmpty())
         return;
-    // "Folder" adds a Whole folder; "Matching folders" goes through detectTypes.
     Folder f;
-    f.kind = Folder::Kind::Whole;
+    f.kind = kind;
     f.path = QDir::cleanPath(QDir::fromNativeSeparators(dir));
     f.name = QFileInfo(f.path).fileName();
     f.groupId = groupId;
@@ -1048,7 +1086,7 @@ void MainWindow::detectTypes(const QUuid &id)
     if (const Folder *f = m_store->folderWithPath(path)) {
         if (f->kind != Folder::Kind::Matching) {
             selectFolder(f->id);
-            showMessage(tr("%1 is a whole folder and cannot use cleaner types.").arg(f->name));
+            showMessage(tr("%1 is another kind of folder and cannot use cleaner types.").arg(f->name));
             return;
         }
         Folder updated = *f;
@@ -1200,7 +1238,8 @@ void MainWindow::cleanFolder(const QUuid &id, CleanDetailsDialog *from)
 void MainWindow::showCleanDetails(const QUuid &id, CleanDetailsDialog::Tab tab)
 {
     const Folder *f = m_store->folder(id);
-    if (!f || (tab == CleanDetailsDialog::Tab::Subfolders && f->kind != Folder::Kind::Matching))
+    if (!f || f->kind == Folder::Kind::Watch
+        || (tab == CleanDetailsDialog::Tab::Subfolders && f->kind != Folder::Kind::Matching))
         return;
     CleanDetailsDialog dialog(m_store, m_monitor, id, tab, this);
     dialog.setConfirmCleaning(m_confirmCleaning);
@@ -1486,11 +1525,16 @@ void MainWindow::showContextMenu(const QUuid &id, const QPoint &globalPos)
     const ScanResult r = m_monitor->result(id);
     const bool idle = m_monitor->state(id) == Monitor::State::Idle;
     QMenu menu(this);
-    menu.addAction(tr("&Clean…"), this, [this, id] { cleanFolder(id); })
-        ->setEnabled(idle && r.valid && r.cleanableBytes > 0);
+    const bool watched = f->kind == Folder::Kind::Watch;
+    if (!watched) {
+        menu.addAction(tr("&Clean…"), this, [this, id] { cleanFolder(id); })
+            ->setEnabled(idle && r.valid && r.cleanableBytes > 0);
+    }
     menu.addAction(tr("&Rescan"), this, [this, id] { m_monitor->rescan(id); })->setEnabled(idle);
-    menu.addAction(tr("&Show what cleaning deletes…"), this,
-                   [this, id] { showCleanDetails(id, CleanDetailsDialog::Tab::Items); });
+    if (!watched) {
+        menu.addAction(tr("&Show what cleaning deletes…"), this,
+                       [this, id] { showCleanDetails(id, CleanDetailsDialog::Tab::Items); });
+    }
     if (f->kind == Folder::Kind::Matching) {
         menu.addAction(tr("Clean s&ubfolders…"), this, [this, id] {
             showCleanDetails(id, CleanDetailsDialog::Tab::Subfolders);

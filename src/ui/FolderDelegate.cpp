@@ -147,12 +147,17 @@ void FolderDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
                       fm.elidedText(index.data(FolderModel::PathRole).toString(), Qt::ElideMiddle,
                                     textWidth));
 
-    // Size column: what cleaning frees, then the folder's state.
+    // Size column: what cleaning frees, or the size of a folder that is only watched, then the
+    // folder's state.
     const bool scanned = index.data(FolderModel::ScannedRole).toBool();
     const bool warning = index.data(FolderModel::WarningRole).toBool();
     const qint64 cleanable = index.data(FolderModel::CleanableRole).toLongLong();
+    const QVariant watchedBytes = index.data(FolderModel::WatchedBytesRole);
+    const bool watched = watchedBytes.isValid();
     QString headline;
-    if (scanned)
+    if (scanned && watched)
+        headline = tr("%1 used").arg(Format::bytes(watchedBytes.toLongLong()));
+    else if (scanned)
         headline = cleanable > 0 ? tr("%1 to clean").arg(Format::bytes(cleanable))
                                  : tr("Nothing to clean");
     painter->setFont(boldFont);
@@ -174,7 +179,11 @@ void FolderDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
                        QRectF(right - side, line2 + (fm.height() - side) / 2.0, side, side), dim);
     }
 
-    // The Clean button.
+    // The Clean button. A folder that is only watched has none; its place stays empty.
+    if (watched) {
+        painter->restore();
+        return;
+    }
     const bool enabled = index.data(FolderModel::CanCleanRole).toBool();
     bool hovered = false;
     if (enabled && hoveredRow && opt.widget) {

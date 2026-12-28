@@ -1,5 +1,6 @@
 #include "Scanner.h"
 
+#include "DiskSize.h"
 #include "SystemFolders.h"
 
 #include <QCoreApplication>
@@ -227,6 +228,21 @@ ScanResult scanWhole(const QString &path, const CancelCheck &canceled, const QSt
                 continue;
             result.items.append(ScanItem{e.filePath(), bytes});
             result.cleanableBytes += bytes;
+        }
+    });
+}
+
+ScanResult scanWatched(const QString &path, const CancelCheck &canceled)
+{
+    return runScan(path, canceled, [&](ScanResult &result) {
+        int count = 0;
+        QDirIterator it(path, AllEntries, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QFileInfo e = it.nextFileInfo();
+            if ((++count & 0x3ff) == 0 && canceled && canceled())
+                break;
+            if (!e.isDir() && !isLink(e))
+                result.totalBytes += DiskSize::ofFile(e);
         }
     });
 }

@@ -1,6 +1,7 @@
 #include "model/Store.h"
 
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
@@ -212,6 +213,22 @@ private slots:
         f.typeIds = {QStringLiteral("rust")};
         f.kind = Folder::Kind::Whole;
         QVERIFY(store.typesFor(f).isEmpty());
+    }
+
+    void watchFoldersKeepTheirKind()
+    {
+        Folder f;
+        f.kind = Folder::Kind::Watch;
+        f.path = QStringLiteral("/data");
+        f.typeIds = {QStringLiteral("rust")};
+        f.warnBytes = 5000;
+        const Folder read = Folder::fromJson(f.toJson());
+        QCOMPARE(read.kind, Folder::Kind::Watch);
+        QCOMPARE(read.warnBytes, 5000);
+        // No types, so a version that does not know the kind has nothing to delete either.
+        QVERIFY(f.toJson().value(QStringLiteral("types")).toArray().isEmpty());
+        QVERIFY(read.typeIds.isEmpty());
+        QVERIFY(Store(QStringLiteral("unused.json")).typesFor(f).isEmpty());
     }
 
     void customTypeCannotReplaceBuiltIn()

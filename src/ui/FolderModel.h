@@ -24,10 +24,11 @@ public:
         CleanableRole,    // qint64
         ScannedRole,      // bool: a scan has finished
         BusyRole,         // bool: scanning or cleaning
-        WarningRole,      // bool: in the warnings and over its warning size, or the scan failed
+        WarningRole,      // bool: over its own limit (Monitor::overOwnLimit), or the scan failed
         CanCleanRole,     // bool
         GroupRole,        // the group's name
         OutOfWarningsRole, // bool: the folder does not count in the warnings (Folder::inWarnings)
+        WatchedBytesRole, // qint64: the size of a Watch folder; invalid for the other kinds
     };
 
     FolderModel(Store *store, Monitor *monitor, QObject *parent = nullptr);

@@ -13,6 +13,7 @@
 #include <functional>
 #include <optional>
 
+struct Warnings;
 class FolderListView;
 class FolderModel;
 class GroupListView;
@@ -55,6 +56,8 @@ public:
     // Why the tray icon shows a warning, one line per reason; empty without warnings. The tray
     // menu lists them at its top and the tooltip repeats them.
     QStringList warningReasons() const;
+    // The reasons of the Watch folders over their own limit.
+    QStringList watchedReasons(const Warnings &warnings) const;
 
     // Asks before deleting; tests turn the question off.
     void setConfirmCleaning(bool confirm) { m_confirmCleaning = confirm; }
@@ -97,7 +100,9 @@ private:
     // hidden and was placed for another setup: Windows may have moved it while hidden.
     void saveGeometryState();
 
-    void addFolder();
+    // Asks for a folder and its settings, and adds it. `kind` is Whole or Watch; Matching folders
+    // go through detectTypes.
+    void addFolder(Folder::Kind kind);
     // Searches a folder for the types that apply to it; `id` picks a monitored folder.
     void detectTypes(const QUuid &id = {});
     // Offers the operating system's trash and cache folders found on this computer.
@@ -166,6 +171,7 @@ private:
     QList<QAction *> m_groupActions;   // need a selected group
     QList<QAction *> m_addActions;     // need a group to add to
     QAction *m_cleanAction = nullptr;
+    QAction *m_itemsAction = nullptr;       // not for Watch folders
     QAction *m_subfoldersAction = nullptr;  // Matching folders only
     QAction *m_cleanAllAction = nullptr;       // the selected groups
     QAction *m_cleanEverythingAction = nullptr;

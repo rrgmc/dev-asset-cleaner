@@ -7,14 +7,16 @@
 // A monitored folder.
 struct Folder
 {
-    // What cleaning deletes.
+    // What cleaning deletes, if anything.
     // - Whole: everything inside the folder, but not the folder itself. For caches such as the
     //   Go module cache or a downloads folder.
     // - Matching: only the subfolders, at any depth, that the folder's cleaner types match. For
     //   a folder of projects, where only build outputs and dependency folders should go.
+    // - Watch: nothing, ever. The folder is only measured, by the space it takes on the disk.
+    //   For data worth keeping an eye on, such as disk images and session histories.
     // Stored by name (kindId); a name this version does not know loads as Matching, which
     // deletes nothing without types.
-    enum class Kind { Whole, Matching };
+    enum class Kind { Whole, Matching, Watch };
 
     static QList<Kind> kinds();  // in the order the folder dialog offers them
     static QString kindId(Kind kind);
@@ -24,8 +26,9 @@ struct Folder
     QUuid id;
     QString name;
     QString path;          // with '/' separators
-    QStringList typeIds;   // cleaner types of a Matching folder; a Whole folder has none
-    qint64 warnBytes = 0;  // warn when more than this can be cleaned; 0 turns it off
+    QStringList typeIds;   // cleaner types of a Matching folder; the other kinds have none
+    // Warn when more than this can be cleaned, or when a Watch folder is larger; 0 turns it off.
+    qint64 warnBytes = 0;
     QUuid groupId;         // not in the folder's JSON: the file nests folders in their group
     QStringList excludes;  // names of first-level subfolders that cleaning never touches
     Kind kind = Kind::Matching;
