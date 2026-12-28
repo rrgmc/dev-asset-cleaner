@@ -220,6 +220,39 @@ private slots:
         QVERIFY(r.items.isEmpty());
     }
 
+    void aTrashWithoutFilePermissionsIsNotPrivacyBlocked()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("Windows has no such protection");
+#else
+        const QString trash = path(QStringLiteral(".Trash"));
+        QVERIFY(QDir().mkpath(trash));
+        QVERIFY(SystemFolders::blockedReason(trash).isEmpty());
+        QVERIFY(QFile::setPermissions(trash, {}));
+        const ScanResult r = Scanner::scanWhole(trash);
+        const bool readable = QFileInfo(trash).isReadable();  // as root
+        QFile::setPermissions(trash, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        if (readable)
+            QSKIP("This user can read every folder");
+        QVERIFY(!r.error.isEmpty());
+        QVERIFY(r.errorHint.isEmpty());
+#endif
+    }
+
+    void aTrashThatMacOSProtectsSaysSo()
+    {
+        const QString trash = QDir::home().filePath(QStringLiteral(".Trash"));
+        const QString reason = SystemFolders::blockedReason(trash);
+        if (reason.isEmpty())
+            QSKIP("The Trash is not protected from this program");
+        // Only opened, never read or cleaned.
+        const ScanResult r = Scanner::scanWhole(trash);
+        QVERIFY(r.valid);
+        QVERIFY(r.error.contains(QStringLiteral("Blocked")));
+        QCOMPARE(r.errorHint, reason);
+        QVERIFY(r.items.isEmpty());
+    }
+
     void cancelStopsTheScan()
     {
         const ScanResult r = Scanner::scan(m_dir->path(), {builtIn("rust")}, [] { return true; });

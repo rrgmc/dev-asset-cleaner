@@ -50,6 +50,8 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
                                                    tr("Group: %1").arg(g ? g->name : QString()));
         if (!f->inWarnings)
             tip += QLatin1Char('\n') + tr("Not counted in the warnings");
+        if (!result.errorHint.isEmpty())
+            tip += QStringLiteral("\n\n") + result.errorHint;
         return tip;
     }
     case GroupRole: {

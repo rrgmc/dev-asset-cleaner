@@ -22,5 +22,7 @@ QList<SystemFolder> candidates();
 bool isTrashFolder(const QString &part);
 // Whether the clean path `path` is in a trash that a folder name alone does not show.
 bool isInOtherTrash(const QString &path);
+// Whether the system's privacy protection, not the file permissions, refuses to open `path`.
+bool isPrivacyBlocked(const QString &path);
 
 } // namespace SystemFolders::detail

@@ -105,7 +105,9 @@ a Rust project is left alone. To add your own rules, open **Tools > Cleaner type
 
 ## Good to know
 
-- On macOS, reading the Trash needs Full Disk Access.
+- macOS blocks the app from reading the Trash. The list and **Add system folders** say so; empty the
+  Trash in Finder instead. Only Full Disk Access lifts the block, and it gives the app access to
+  all your data.
 - An item that cannot be moved to the trash, for example on a network drive, is left in place
   and reported.
 - Your groups, folders and settings are saved in

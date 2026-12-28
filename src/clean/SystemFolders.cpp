@@ -48,6 +48,7 @@ QList<SystemFolder> find()
         if (seen.contains(folder.path))
             continue;
         seen.insert(folder.path);
+        folder.blocked = blockedReason(folder.path);
         found.append(folder);
     }
     return found;
@@ -63,6 +64,16 @@ bool isInTrash(const QString &path)
             return true;
     }
     return detail::isInOtherTrash(clean);
+}
+
+QString blockedReason(const QString &path)
+{
+    if (!isInTrash(path + QStringLiteral("/item")) || !detail::isPrivacyBlocked(path))
+        return {};
+    return detail::tr("macOS blocks this app from reading the Trash, so the app can neither show "
+                      "its size nor empty it. Empty it in Finder instead. Only Full Disk Access "
+                      "lifts the block, and it also lets the app read and delete all your data, "
+                      "such as mail, messages and photos.");
 }
 
 } // namespace SystemFolders

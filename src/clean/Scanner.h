@@ -23,6 +23,7 @@ struct ScanResult
     qint64 cleanableBytes = 0; // what cleaning would delete
     QList<ScanItem> items;     // largest first
     QString error;             // the folder is missing or cannot be read
+    QString errorHint;         // a longer explanation of the error, when there is one
     QDateTime finishedAt;
 };
 
