@@ -79,7 +79,8 @@ work in the main checkout's working tree, which stays on `master`.
   can block on a network drive),
   `KnownCaches` (tool caches offered in the Add menu), `SystemFolders` (the OS's trash and
   cache folders that are safe to empty, offered by `SystemFoldersDialog`; keep browser caches
-  and broad folders such as `~/Library/Caches` out of it).
+  and broad folders such as `~/Library/Caches` out of it; `blockedReason` tells a trash that
+  macOS's privacy protection keeps from the app, by `EPERM`, from one without file permissions).
 - `src/ui`: widgets. `MainWindow` holds a `GroupListView` over a `GroupModel` (several groups
   can be selected) beside a `FolderListView` over a `FolderModel`, which shows the selected
   groups' folders and is painted by `FolderDelegate`. Folders are dragged onto a group with

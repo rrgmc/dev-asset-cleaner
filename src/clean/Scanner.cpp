@@ -160,6 +160,8 @@ ScanResult runScan(const QString &path, const CancelCheck &canceled,
     const QFileInfo root(path);
     if (!root.exists() || !root.isDir())
         result.error = tr("The folder does not exist.");
+    else if (result.errorHint = SystemFolders::blockedReason(path); !result.errorHint.isEmpty())
+        result.error = tr("Blocked by macOS");
     else if (!root.isReadable())
         result.error = tr("The folder cannot be read.");
     else

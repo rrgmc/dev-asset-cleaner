@@ -90,4 +90,9 @@ bool isInOtherTrash(const QString &path)
     return false;
 }
 
+bool isPrivacyBlocked(const QString &)
+{
+    return false;
+}
+
 } // namespace SystemFolders::detail

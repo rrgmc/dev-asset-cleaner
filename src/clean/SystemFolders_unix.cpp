@@ -4,8 +4,11 @@
 #include "SystemFolders_p.h"
 
 #include <QDir>
+#include <QFile>
 #include <QStorageInfo>
 
+#include <cerrno>
+#include <dirent.h>
 #include <unistd.h>
 
 namespace SystemFolders::detail {
@@ -16,9 +19,7 @@ QList<SystemFolder> candidates()
     const QString emptying = tr("Emptying it deletes them for good.");
 #ifdef Q_OS_MACOS
     list.append({tr("Trash"), home(QStringLiteral(".Trash")),
-                 tr("Files you moved to the Trash. %1 Reading it needs Full Disk Access in "
-                    "System Settings > Privacy & Security.")
-                     .arg(emptying)});
+                 tr("Files you moved to the Trash. %1").arg(emptying)});
     // Other volumes keep the user's trash in .Trashes/<user id>.
     const QString uid = QString::number(getuid());
     for (const QStorageInfo &volume : QStorageInfo::mountedVolumes()) {
@@ -68,6 +69,21 @@ bool isInOtherTrash(const QString &path)
     if (path.startsWith(home + QLatin1Char('/')))
         return true;
     return false;
+}
+
+bool isPrivacyBlocked(const QString &path)
+{
+#ifdef Q_OS_MACOS
+    if (DIR *dir = opendir(QFile::encodeName(path).constData())) {
+        closedir(dir);
+        return false;
+    }
+    // Missing file permissions give EACCES instead.
+    return errno == EPERM;
+#else
+    Q_UNUSED(path)
+    return false;
+#endif
 }
 
 } // namespace SystemFolders::detail

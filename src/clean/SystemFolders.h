@@ -15,6 +15,7 @@ struct SystemFolder
     QString name;
     QString path;  // with '/' separators
     QString note;  // what the folder holds, and anything to know before emptying it
+    QString blocked = {};  // blockedReason(), or empty when the folder can be read
 };
 
 namespace SystemFolders {
@@ -26,5 +27,10 @@ QList<SystemFolder> find();
 // .Trashes on macOS, or a freedesktop.org trash. Cleaning deletes such items for good instead
 // of moving them to the trash again. Only the path is examined; it need not exist.
 bool isInTrash(const QString &path);
+
+// Why macOS's privacy protection keeps this app from reading the trash at `path`, and what to
+// do about it; empty for any other folder, and when the folder can be read. Tries to open the
+// folder.
+QString blockedReason(const QString &path);
 
 } // namespace SystemFolders

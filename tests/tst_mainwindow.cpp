@@ -893,6 +893,35 @@ private slots:
         QVERIFY(!buttons->button(QDialogButtonBox::Ok)->isEnabled());
     }
 
+    void systemFoldersDialogExplainsABlockedTrash()
+    {
+        const QString trash = QDir::cleanPath(m_dir->filePath(QStringLiteral("trash")));
+        const QString cache = QDir::cleanPath(m_dir->filePath(QStringLiteral("cache2")));
+        const QList<SystemFolder> folders{
+            {QStringLiteral("Trash"), trash, QStringLiteral("t"), QStringLiteral("why blocked")},
+            {QStringLiteral("Cache"), cache, QStringLiteral("c")}};
+        SystemFoldersDialog dialog(m_store.get(), folders);
+        auto *tree = dialog.findChild<QTreeWidget *>();
+        QVERIFY(tree);
+        // Not picked at first, but it can be.
+        QCOMPARE(dialog.chosen().size(), 1);
+        QCOMPARE(dialog.chosen().first().path, cache);
+        QTreeWidgetItem *item = tree->topLevelItem(0);
+        QVERIFY(item->text(0).contains(QStringLiteral("blocked")));
+        const auto shows = [&dialog](const QString &text) {
+            for (const QLabel *l : dialog.findChildren<QLabel *>()) {
+                if (l->text().contains(text))
+                    return true;
+            }
+            return false;
+        };
+        QVERIFY(shows(QStringLiteral("why blocked")));
+        tree->setCurrentItem(tree->topLevelItem(1));
+        QVERIFY(!shows(QStringLiteral("why blocked")));
+        item->setCheckState(0, Qt::Checked);
+        QCOMPARE(dialog.chosen().size(), 2);
+    }
+
     void lowDisksShowInTheStatusBar()
     {
         auto *low = m_window->findChild<QLabel *>(QStringLiteral("lowSpace"));

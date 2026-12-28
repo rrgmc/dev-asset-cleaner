@@ -14,6 +14,12 @@
 
 namespace {
 constexpr int IndexRole = Qt::UserRole + 1;
+
+QString noteFor(const SystemFolder &folder)
+{
+    return folder.blocked.isEmpty() ? folder.note
+                                    : folder.note + QLatin1Char('\n') + folder.blocked;
+}
 } // namespace
 
 SystemFoldersDialog::SystemFoldersDialog(Store *store, const QList<SystemFolder> &folders,
@@ -42,12 +48,16 @@ SystemFoldersDialog::SystemFoldersDialog(Store *store, const QList<SystemFolder>
         const SystemFolder &f = m_folders.at(i);
         auto *item = new QTreeWidgetItem(m_list);
         item->setText(1, QDir::toNativeSeparators(f.path));
-        item->setToolTip(0, f.note);
-        item->setToolTip(1, f.note);
+        item->setToolTip(0, noteFor(f));
+        item->setToolTip(1, noteFor(f));
         item->setData(0, IndexRole, i);
         if (store->folderWithPath(f.path)) {
             item->setText(0, tr("%1 (already in the list)").arg(f.name));
             item->setFlags(item->flags() & ~(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable));
+            item->setCheckState(0, Qt::Unchecked);
+        } else if (!f.blocked.isEmpty()) {
+            // It can still be added, for a user who gives the app Full Disk Access.
+            item->setText(0, tr("%1 (blocked by macOS)").arg(f.name));
             item->setCheckState(0, Qt::Unchecked);
         } else {
             item->setText(0, f.name);
@@ -103,7 +113,7 @@ void SystemFoldersDialog::updateNote()
 {
     const QTreeWidgetItem *item = m_list->currentItem();
     if (item)
-        m_note->setText(m_folders.at(item->data(0, IndexRole).toInt()).note);
+        m_note->setText(noteFor(m_folders.at(item->data(0, IndexRole).toInt())));
 }
 
 void SystemFoldersDialog::updateButtons()
