@@ -92,6 +92,7 @@ void Monitor::rescan(const QUuid &id)
     if (entry.state != State::Idle)
         return;
     entry.state = State::Scanning;
+    entry.kind = f->kind;
     entry.cancel = std::make_shared<std::atomic_bool>(false);
     const int generation = ++entry.generation;
     const FolderScan scan = folderScan(m_store, *f);
@@ -102,6 +103,23 @@ void Monitor::rescan(const QUuid &id)
             finish(id, generation, result, nullptr);
         });
     });
+    emit folderChanged(id);
+    emit summaryChanged();
+}
+
+void Monitor::restart(const QUuid &id, Folder::Kind kind)
+{
+    Entry &entry = m_entries[id];
+    entry.kind = kind;
+    entry.result = {};
+    if (entry.state == State::Idle) {
+        rescan(id);
+        return;
+    }
+    // finish() still comes: it drops the canceled scan, reports what a cleaning did until then,
+    // and starts the new scan.
+    entry.cancel->store(true);
+    entry.rescan = true;
     emit folderChanged(id);
     emit summaryChanged();
 }
@@ -133,6 +151,7 @@ void Monitor::clean(const QUuid &id, CleanMethod method)
         }
     }
     entry.state = State::Cleaning;
+    entry.kind = f->kind;
     entry.cancel = std::make_shared<std::atomic_bool>(false);
     const int generation = ++entry.generation;
     const FolderScan scan = folderScan(m_store, *f);
@@ -191,6 +210,7 @@ void Monitor::cancelAll()
     for (Entry &e : m_entries) {
         ++e.generation;
         e.state = State::Idle;
+        e.rescan = false;
     }
 }
 
@@ -201,13 +221,17 @@ void Monitor::finish(const QUuid &id, int generation, const ScanResult &result,
     if (it == m_entries.end() || it->generation != generation)
         return;
     it->state = State::Idle;
-    if (result.valid)
+    // The work may have ended just before it was asked to stop: its result is for the old kind.
+    const bool again = std::exchange(it->rescan, false);
+    if (result.valid && !again)
         it->result = result;
     emit folderChanged(id);
     // Not left to updateVolumes(), which answers only once the disks have been read.
     emit summaryChanged();
     if (cleanResult)
         emit cleaned(id, *cleanResult);
+    if (again)
+        rescan(id);
     updateVolumes();
 }
 
@@ -289,11 +313,15 @@ void Monitor::setVolumesForDisplay(const QList<Volume> &volumes)
 void Monitor::syncFolders()
 {
     QList<QUuid> added;
+    QList<Folder> changed;  // of kind
     QSet<QUuid> current;
     for (const Folder &f : m_store->folders()) {
         current.insert(f.id);
-        if (!m_entries.contains(f.id))
+        const auto it = m_entries.constFind(f.id);
+        if (it == m_entries.cend())
             added.append(f.id);
+        else if (it->kind != f.kind)
+            changed.append(f);
     }
     for (auto it = m_entries.begin(); it != m_entries.end();) {
         if (!current.contains(it.key())) {
@@ -306,6 +334,8 @@ void Monitor::syncFolders()
     }
     for (const QUuid &id : added)
         rescan(id);
+    for (const Folder &f : changed)
+        restart(f.id, f.kind);
     updateVolumes();
 }
 

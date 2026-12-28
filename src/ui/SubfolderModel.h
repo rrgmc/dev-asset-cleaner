@@ -34,7 +34,8 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
 
     QUuid folderId() const { return m_folderId; }
-    // The folder's kind when the model was made; a folder's kind never changes.
+    // The folder's kind when the model was made. It cannot change while the model's dialog is
+    // open, which is modal.
     Folder::Kind kind() const { return m_kind; }
     QString nameAt(int row) const;
     QString pathAt(int row) const;

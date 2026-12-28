@@ -6,6 +6,7 @@
 #include "model/Store.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
@@ -32,7 +33,7 @@ FolderDialog::FolderDialog(Store *store, const Folder &folder, QWidget *parent)
     , m_inWarnings(new QCheckBox(tr("&Include this folder in the warnings"), this))
 {
     setWindowTitle(tr("Folder"));
-    resize(520, folder.kind == Folder::Kind::Matching ? 580 : 350);
+    resize(520, folder.kind == Folder::Kind::Matching ? 580 : 390);
 
     auto *browse = new QPushButton(tr("&Browse…"), this);
     connect(browse, &QPushButton::clicked, this, &FolderDialog::browse);
@@ -40,9 +41,18 @@ FolderDialog::FolderDialog(Store *store, const Folder &folder, QWidget *parent)
     pathRow->addWidget(m_path, 1);
     pathRow->addWidget(browse);
 
-    // The kind is set when the folder is added and does not change.
-    auto *kind = new QLabel(Folder::kindDescription(folder.kind), this);
-    kind->setWordWrap(true);
+    m_kindDescription = new QLabel(this);
+    m_kindDescription->setWordWrap(true);
+    if (folder.kind != Folder::Kind::Matching) {
+        m_kind = new QComboBox(this);
+        for (Folder::Kind kind : {Folder::Kind::Whole, Folder::Kind::Watch})
+            m_kind->addItem(Folder::kindName(kind), int(kind));
+        m_kind->setCurrentIndex(m_kind->findData(int(folder.kind)));
+        connect(m_kind, &QComboBox::currentIndexChanged, this, [this] {
+            m_folder.kind = Folder::Kind(m_kind->currentData().toInt());
+            updateKind();
+        });
+    }
 
     if (folder.kind == Folder::Kind::Matching) {
         m_types = new QListWidget(this);
@@ -59,37 +69,25 @@ FolderDialog::FolderDialog(Store *store, const Folder &folder, QWidget *parent)
 
     m_warn->setBytes(folder.warnBytes);
     m_inWarnings->setChecked(folder.inWarnings);
-    const bool watched = folder.kind == Folder::Kind::Watch;
-    m_inWarnings->setToolTip(
-        watched ? tr("Whether this folder's warning size can make the tray icon warn and notify.")
-                : tr("Whether this folder's space to clean, and its own warning size, can make "
-                     "the tray icon warn and notify."));
 
     // A Matching folder always lists its subfolders.
     if (folder.kind != Folder::Kind::Matching) {
-        m_subfolders = new QCheckBox(watched ? tr("Show the size of each &subfolder")
-                                             : tr("Show and clean &subfolders one by one"),
-                                     this);
+        m_subfolders = new QCheckBox(this);
         m_subfolders->setChecked(folder.subfolders);
-        m_subfolders->setToolTip(
-            watched ? tr("Adds a list of the folders directly inside this one, with the space each "
-                         "takes. Double-click the folder to see it.")
-                    : tr("Adds a Subfolders tab to what cleaning deletes, with a Clean button for "
-                         "each folder directly inside this one."));
     }
 
     m_excludes->setWordWrap(true);
     m_excludes->setTextFormat(Qt::PlainText);
     auto *chooseExcludes = new QPushButton(tr("&Choose…"), this);
     connect(chooseExcludes, &QPushButton::clicked, this, &FolderDialog::chooseExcludes);
-    auto *excludeRow = new QHBoxLayout;
-    excludeRow->addWidget(m_excludes, 1);
-    excludeRow->addWidget(chooseExcludes);
-    auto *excludeHint =
+    m_excludeRow = new QHBoxLayout;
+    m_excludeRow->addWidget(m_excludes, 1);
+    m_excludeRow->addWidget(chooseExcludes);
+    m_excludeHint =
         new QLabel(tr("Folders directly inside this one that cleaning never touches."), this);
-    excludeHint->setWordWrap(true);
+    m_excludeHint->setWordWrap(true);
 
-    auto *form = new QFormLayout;
+    auto *form = m_form = new QFormLayout;
     // macOS keeps fields at their size hint by default, which leaves the text fields narrow.
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->addRow(tr("&Name:"), m_name);
@@ -97,19 +95,16 @@ FolderDialog::FolderDialog(Store *store, const Folder &folder, QWidget *parent)
     auto *pathLabel = new QLabel(tr("&Path:"), this);
     pathLabel->setBuddy(m_path);
     form->addRow(pathLabel, pathRow);
-    form->addRow(tr("Cleans:"), kind);
+    if (m_kind)
+        form->addRow(tr("&Kind:"), m_kind);
+    form->addRow(tr("Cleans:"), m_kindDescription);
     if (m_types)
         form->addRow(tr("&Types:"), m_types);
     auto *excludeLabel = new QLabel(tr("&Excluded:"), this);
     excludeLabel->setBuddy(chooseExcludes);
-    form->addRow(excludeLabel, excludeRow);
-    form->addRow(QString(), excludeHint);
-    // Cleaning never touches a Watch folder, so there is nothing to exclude.
-    if (watched) {
-        form->setRowVisible(excludeRow, false);
-        form->setRowVisible(excludeHint, false);
-    }
-    form->addRow(watched ? tr("&Warn above, size:") : tr("&Warn above, to clean:"), m_warn);
+    form->addRow(excludeLabel, m_excludeRow);
+    form->addRow(QString(), m_excludeHint);
+    form->addRow(tr("&Warn above, to clean:"), m_warn);
     form->addRow(QString(), m_inWarnings);
     if (m_subfolders)
         form->addRow(QString(), m_subfolders);
@@ -124,7 +119,33 @@ FolderDialog::FolderDialog(Store *store, const Folder &folder, QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(form, 1);
     layout->addWidget(buttons);
+    updateKind();
     updateOk();
+}
+
+void FolderDialog::updateKind()
+{
+    const bool watched = m_folder.kind == Folder::Kind::Watch;
+    m_kindDescription->setText(Folder::kindDescription(m_folder.kind));
+    // Cleaning never touches a Watch folder, so there is nothing to exclude. The excluded folders
+    // are kept for when it becomes a Whole folder.
+    m_form->setRowVisible(m_excludeRow, !watched);
+    m_form->setRowVisible(m_excludeHint, !watched);
+    if (auto *label = qobject_cast<QLabel *>(m_form->labelForField(m_warn)))
+        label->setText(watched ? tr("&Warn above, size:") : tr("&Warn above, to clean:"));
+    m_inWarnings->setToolTip(
+        watched ? tr("Whether this folder's warning size can make the tray icon warn and notify.")
+                : tr("Whether this folder's space to clean, and its own warning size, can make "
+                     "the tray icon warn and notify."));
+    if (m_subfolders) {
+        m_subfolders->setText(watched ? tr("Show the size of each &subfolder")
+                                      : tr("Show and clean &subfolders one by one"));
+        m_subfolders->setToolTip(
+            watched ? tr("Adds a list of the folders directly inside this one, with the space each "
+                         "takes. Double-click the folder to see it.")
+                    : tr("Adds a Subfolders tab to what cleaning deletes, with a Clean button for "
+                         "each folder directly inside this one."));
+    }
 }
 
 Folder FolderDialog::folder() const

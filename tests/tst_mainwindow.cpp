@@ -384,13 +384,11 @@ private slots:
     {
         // The home folder is never cleaned whole, so none of its subfolders is either. Here a
         // temporary folder stands in for it.
-        const QByteArray variable = QByteArrayLiteral(
 #ifdef Q_OS_WIN
-            "USERPROFILE"
+        const QByteArray variable("USERPROFILE");
 #else
-            "HOME"
+        const QByteArray variable("HOME");
 #endif
-        );
         const QByteArray home = qgetenv(variable.constData());
         const auto restore = qScopeGuard([&] { qputenv(variable.constData(), home); });
         const QString fakeHome = QDir::cleanPath(m_dir->filePath(QStringLiteral("projects")));
@@ -770,7 +768,7 @@ private slots:
         QCOMPARE(dialog.typeIds(), QStringList{QStringLiteral("node")});
     }
 
-    void folderDialogKeepsTheKind()
+    void folderDialogChangesWholeAndWatchOnly()
     {
         Folder f;
         f.path = QDir::cleanPath(m_dir->filePath(QStringLiteral("projects")));
@@ -779,7 +777,7 @@ private slots:
         f.excludes = {QStringLiteral("app")};
         {
             FolderDialog dialog(m_store.get(), f);
-            // Nothing offers another kind.
+            // A Matching folder offers no other kind.
             QVERIFY(!dialog.findChild<QComboBox *>());
             auto *types = dialog.findChild<QListWidget *>();
             QVERIFY(types);
@@ -794,7 +792,6 @@ private slots:
         f.kind = Folder::Kind::Whole;
         f.typeIds.clear();
         FolderDialog dialog(m_store.get(), f);
-        QVERIFY(!dialog.findChild<QComboBox *>());
         QVERIFY(!dialog.findChild<QListWidget *>());
         const Folder whole = dialog.folder();
         QCOMPARE(whole.kind, Folder::Kind::Whole);
@@ -802,6 +799,30 @@ private slots:
         QCOMPARE(whole.excludes, QStringList{QStringLiteral("app")});
         auto *buttons = dialog.findChild<QDialogButtonBox *>();
         QVERIFY(buttons && buttons->button(QDialogButtonBox::Ok)->isEnabled());
+
+        // It can become a Watch folder, and back. The excluded folders are only hidden.
+        auto *kind = dialog.findChild<QComboBox *>();
+        QVERIFY(kind);
+        QCOMPARE(kind->count(), 2);
+        dialog.show();
+        const auto label = [&dialog](const QString &text) {
+            for (QLabel *l : dialog.findChildren<QLabel *>()) {
+                if (l->text() == text)
+                    return l;
+            }
+            return static_cast<QLabel *>(nullptr);
+        };
+        QVERIFY(label(QStringLiteral("&Excluded:"))->isVisible());
+        QVERIFY(label(QStringLiteral("&Warn above, to clean:")));
+        kind->setCurrentIndex(kind->findText(Folder::kindName(Folder::Kind::Watch)));
+        QCOMPARE(dialog.folder().kind, Folder::Kind::Watch);
+        QCOMPARE(dialog.folder().excludes, QStringList{QStringLiteral("app")});
+        QVERIFY(!label(QStringLiteral("&Excluded:"))->isVisible());
+        QVERIFY(label(QStringLiteral("&Warn above, size:")));
+        QVERIFY(label(Folder::kindDescription(Folder::Kind::Watch)));
+        kind->setCurrentIndex(kind->findText(Folder::kindName(Folder::Kind::Whole)));
+        QCOMPARE(dialog.folder().kind, Folder::Kind::Whole);
+        QVERIFY(label(QStringLiteral("&Excluded:"))->isVisible());
     }
 
     void watchFoldersOfferNoCleaning()

@@ -55,8 +55,10 @@ work in the main checkout's working tree, which stays on `master`.
   persistence, debounced atomic saves). No widgets. A folder's `Folder::Kind` says what
   cleaning deletes: everything in it (`Whole`), what its types match (`Matching`) or nothing
   (`Watch`). The kind is chosen when the folder is added (Add > Folder, Add > Watch-only folder,
-  or Add > Matching folders through `DetectDialog`) and never changes afterwards: `FolderDialog`
-  only shows it, and `DetectDialog` refuses the path of a folder of another kind.
+  or Add > Matching folders through `DetectDialog`). `FolderDialog` changes a Whole folder to a
+  Watch folder and back; a Matching folder keeps its kind and no other becomes one, so
+  `DetectDialog` refuses the path of a folder of another kind. When a kind changes, `Monitor`
+  drops the folder's result at once, stops its scan or cleaning and scans again.
   A Watch folder has a total size and never anything to clean: `Monitor::clean` refuses it and
   `cleanAll` skips it. `Scanner::scanWatched` measures space on the disk (`DiskSize`), because
   sparse disk images report many times what they use. More kinds may come; each needs an entry in

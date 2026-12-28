@@ -39,7 +39,8 @@ scans your folders again every 30 minutes.
 
 ## What gets deleted
 
-Each folder is one of three kinds, chosen when you add it:
+Each folder is one of three kinds, chosen when you add it. A whole folder can become watch only
+later, and the other way round, under **Kind** in the folder's settings.
 
 - **Matching folders:** only the build outputs and dependencies of the projects inside are
   deleted, at any depth. Your source files stay.

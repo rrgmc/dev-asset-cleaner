@@ -1164,7 +1164,8 @@ void MainWindow::editFolder(const QUuid &id)
     const Folder before = *m_store->folder(id);
     const Folder after = dialog.folder();
     m_store->updateFolder(after);
-    if (before.path != after.path || before.kind != after.kind || before.typeIds != after.typeIds
+    // Monitor itself scans again when the kind changes.
+    if (before.path != after.path || before.typeIds != after.typeIds
         || before.excludes != after.excludes)
         m_monitor->rescan(id);
 }
