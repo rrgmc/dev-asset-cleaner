@@ -17,20 +17,24 @@ CleanDetailsDialog::CleanDetailsDialog(Store *store, Monitor *monitor, const QUu
     , m_monitor(monitor)
     , m_folderId(folderId)
     , m_tabs(new QTabWidget(this))
-    , m_items(new ItemsView)
     , m_cleanButton(new QPushButton(tr("&Clean…")))
 {
     const Folder *f = m_store->folder(folderId);
-    setWindowTitle(tr("What cleaning %1 deletes").arg(f ? f->name : QString()));
+    const bool watched = f && f->kind == Folder::Kind::Watch;
+    setWindowTitle((watched ? tr("Subfolders of %1") : tr("What cleaning %1 deletes"))
+                       .arg(f ? f->name : QString()));
     resize(720, 520);
 
-    // A Whole folder deletes everything in it, often thousands of items: show only the totals.
-    m_items->setSummaryOnly(f && f->kind == Folder::Kind::Whole);
-    auto *itemsPage = new QWidget;
-    auto *itemsLayout = new QVBoxLayout(itemsPage);
-    itemsLayout->addWidget(m_items);
-    m_tabs->addTab(itemsPage, tr("&Items"));
-    if (f && f->kind == Folder::Kind::Matching) {
+    if (!watched) {
+        m_items = new ItemsView;
+        // A Whole folder deletes everything in it, often thousands of items: show only the totals.
+        m_items->setSummaryOnly(f && f->kind == Folder::Kind::Whole);
+        auto *itemsPage = new QWidget;
+        auto *itemsLayout = new QVBoxLayout(itemsPage);
+        itemsLayout->addWidget(m_items);
+        m_tabs->addTab(itemsPage, tr("&Items"));
+    }
+    if (f && f->listsSubfolders()) {
         m_subfolderPage = new QWidget;
         // Holds the panel once the tab is first shown.
         new QVBoxLayout(m_subfolderPage);
@@ -54,6 +58,7 @@ CleanDetailsDialog::CleanDetailsDialog(Store *store, Monitor *monitor, const QUu
     buttons->addButton(m_cleanButton, QDialogButtonBox::ActionRole);
     // Enter must not clean: Close stays the default button.
     m_cleanButton->setAutoDefault(false);
+    m_cleanButton->setVisible(!watched);
     buttons->button(QDialogButtonBox::Close)->setDefault(true);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(m_cleanButton, &QPushButton::clicked, this,
@@ -68,10 +73,12 @@ CleanDetailsDialog::CleanDetailsDialog(Store *store, Monitor *monitor, const QUu
 
 void CleanDetailsDialog::showTab(Tab tab)
 {
-    if (tab == Tab::Subfolders && m_subfolderPage)
+    if (tab == Tab::Subfolders && m_subfolderPage) {
         m_tabs->setCurrentWidget(m_subfolderPage);
-    else if (tab == Tab::Items)
+        subfolderPanel();  // no currentChanged when it is the only tab
+    } else if (tab == Tab::Items && m_items) {
         m_tabs->setCurrentIndex(0);
+    }
 }
 
 SubfolderPanel *CleanDetailsDialog::subfolderPanel()
@@ -95,7 +102,7 @@ void CleanDetailsDialog::setConfirmCleaning(bool confirm)
 void CleanDetailsDialog::updateItems()
 {
     const Folder *f = m_store->folder(m_folderId);
-    if (f)
+    if (f && m_items)
         m_items->setResult(f->path, m_monitor->result(m_folderId));
 }
 

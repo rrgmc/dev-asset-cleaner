@@ -3,6 +3,7 @@
 #include "ItemCheckStyle.h"
 #include "model/Store.h"
 
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QHeaderView>
@@ -21,6 +22,7 @@ SystemFoldersDialog::SystemFoldersDialog(Store *store, const QList<SystemFolder>
     , m_folders(folders)
     , m_list(new QTreeWidget(this))
     , m_note(new QLabel(this))
+    , m_subfolders(new QCheckBox(tr("Show and clean &subfolders one by one"), this))
 {
     setWindowTitle(tr("Add system folders"));
     resize(680, 420);
@@ -60,6 +62,9 @@ SystemFoldersDialog::SystemFoldersDialog(Store *store, const QList<SystemFolder>
     if (m_folders.isEmpty())
         m_note->setText(tr("No system folders were found on this computer."));
 
+    m_subfolders->setToolTip(tr("Applies to every folder added now. Edit a folder to change it "
+                                "later."));
+
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_ok = buttons->button(QDialogButtonBox::Ok);
     m_ok->setText(tr("&Add"));
@@ -70,6 +75,7 @@ SystemFoldersDialog::SystemFoldersDialog(Store *store, const QList<SystemFolder>
     layout->addWidget(hint);
     layout->addWidget(m_list, 1);
     layout->addWidget(m_note);
+    layout->addWidget(m_subfolders);
     layout->addWidget(buttons);
 
     if (m_list->topLevelItemCount() > 0)
@@ -86,6 +92,11 @@ QList<SystemFolder> SystemFoldersDialog::chosen() const
             result.append(m_folders.at(item->data(0, IndexRole).toInt()));
     }
     return result;
+}
+
+bool SystemFoldersDialog::subfolders() const
+{
+    return m_subfolders->isChecked();
 }
 
 void SystemFoldersDialog::updateNote()

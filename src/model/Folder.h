@@ -35,6 +35,11 @@ struct Folder
     // Whether the folder counts in the space to clean warning (Settings::cleanAlert) and its
     // own warnBytes can make the tray warn. Off, it is still scanned and cleaned.
     bool inWarnings = true;
+    // Whether the folder's first-level subfolders are listed one by one: to clean each in a Whole
+    // folder, or to see the size of each in a Watch folder. A Matching folder always lists them.
+    bool subfolders = false;
+
+    bool listsSubfolders() const { return kind == Kind::Matching || subfolders; }
 
     QJsonObject toJson() const;
     static Folder fromJson(const QJsonObject &obj);

@@ -12,8 +12,9 @@ class SubfolderModel;
 class SubfolderPanel;
 
 // Shows what cleaning a folder deletes, in two tabs: the items from the folder's last scan,
-// kept up to date as Monitor rescans it, and, for a Matching folder only, a SubfolderPanel to
-// clean it one subfolder at a time. The Subfolders tab scans the subfolders only once it is
+// kept up to date as Monitor rescans it, and, for a folder that lists its subfolders
+// (Folder::listsSubfolders), a SubfolderPanel to clean it one subfolder at a time. A Watch folder
+// has nothing to clean: it gets the Subfolders tab alone, with sizes, and no Clean button. The Subfolders tab scans the subfolders only once it is
 // first shown. The Clean button asks the owner to clean the whole folder (cleanRequested); it
 // is enabled only while the folder is idle and its last scan has something to clean, and the
 // dialog stays open to show the rescanned result.
@@ -27,7 +28,7 @@ public:
     CleanDetailsDialog(Store *store, Monitor *monitor, const QUuid &folderId, Tab tab,
                        QWidget *parent = nullptr);
 
-    // Whether the folder has a Subfolders tab: it is a Matching folder.
+    // Whether the folder has a Subfolders tab (Folder::listsSubfolders).
     bool hasSubfolders() const { return m_subfolderPage != nullptr; }
     // The Subfolders tab's panel, made now if it was not yet shown; null without the tab.
     SubfolderPanel *subfolderPanel();
@@ -35,7 +36,7 @@ public:
     void setConfirmCleaning(bool confirm);
     QTabWidget *tabs() const { return m_tabs; }
     QPushButton *cleanButton() const { return m_cleanButton; }
-    // Shows `tab`; the Subfolders tab only when the folder has one.
+    // Shows `tab`, if the folder has it.
     void showTab(Tab tab);
 
 signals:
@@ -50,7 +51,7 @@ private:
     Monitor *m_monitor;
     QUuid m_folderId;
     QTabWidget *m_tabs;
-    ItemsView *m_items;
+    ItemsView *m_items = nullptr;  // null for a Watch folder
     QPushButton *m_cleanButton;
     QWidget *m_subfolderPage = nullptr;
     SubfolderPanel *m_subfolders = nullptr;

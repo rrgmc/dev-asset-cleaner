@@ -159,6 +159,23 @@ private slots:
         QCOMPARE(r.totalBytes, 375);
     }
 
+    void wholeSubfolderIsOneItem()
+    {
+        const ScanResult r = Scanner::scanWholeSubfolder(m_dir->path(), QStringLiteral("rustproj"));
+        QVERIFY(r.valid);
+        QCOMPARE(relativePaths(m_dir->path(), r.items), QStringList{QStringLiteral("rustproj")});
+        QCOMPARE(r.cleanableBytes, 1530);
+        QCOMPARE(r.totalBytes, 1530);
+        QVERIFY(!Scanner::scanWholeSubfolder(m_dir->path(), QStringLiteral("nope")).error.isEmpty());
+#ifdef Q_OS_UNIX
+        // A link is not followed, so there is nothing to clean in it.
+        QVERIFY(QFile::link(path("web"), path("link")));
+        const ScanResult link = Scanner::scanWholeSubfolder(m_dir->path(), QStringLiteral("link"));
+        QVERIFY(link.items.isEmpty());
+        QCOMPARE(link.cleanableBytes, 0);
+#endif
+    }
+
     void excludedFoldersAreSkipped()
     {
         // Rules: the excluded project is sized but not searched. Names ignore case.

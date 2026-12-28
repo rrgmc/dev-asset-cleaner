@@ -4,6 +4,7 @@
 
 #include <QDialog>
 
+class QCheckBox;
 class QLabel;
 class QPushButton;
 class QTreeWidget;
@@ -22,6 +23,8 @@ public:
 
     // The folders left checked, in the order given.
     QList<SystemFolder> chosen() const;
+    // Whether the chosen folders list their subfolders one by one (Folder::subfolders).
+    bool subfolders() const;
 
 private:
     void updateNote();
@@ -30,5 +33,6 @@ private:
     QList<SystemFolder> m_folders;
     QTreeWidget *m_list;
     QLabel *m_note;
+    QCheckBox *m_subfolders;
     QPushButton *m_ok;
 };

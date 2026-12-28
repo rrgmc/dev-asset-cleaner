@@ -39,7 +39,8 @@ scans your folders again every 30 minutes.
 
 ## What gets deleted
 
-Each folder is one of three kinds, chosen when you add it:
+Each folder is one of three kinds, chosen when you add it. A whole folder can become watch only
+later, and the other way round, under **Kind** in the folder's settings.
 
 - **Matching folders:** only the build outputs and dependencies of the projects inside are
   deleted, at any depth. Your source files stay.
@@ -81,6 +82,11 @@ a Rust project is left alone. To add your own rules, open **Tools > Cleaner type
   what is left.
 - **One project at a time.** **Folder > Clean subfolders** lists each project in a folder of
   projects, with its own Clean button.
+- **One subfolder at a time.** For a whole folder, such as a cache with one folder per app, turn
+  on **Show and clean subfolders one by one** in its settings, or when you add it. **Clean
+  subfolders** then lists each folder directly inside, with its own Clean button. For a
+  watch-only folder, **Show the size of each subfolder** adds the same list with sizes only. Both
+  are off at first.
 - **Warnings.** Two warnings watch the space to clean in all folders and the free space on each
   disk. Each has three levels, Low, Medium and High, shown in yellow, orange and red. Set where
   each level starts, and the level from which you get a notification, in Settings. The tray

@@ -53,6 +53,9 @@ using VolumeReader = std::function<QList<Volume>(const QStringList &paths)>;
 // folder on the interval in the settings, and the free space of their disks every minute. The
 // disks are read on a worker thread too: QStorageInfo can take seconds on a network drive that
 // sleeps.
+//
+// When a folder's kind changes, its result goes at once and any scan or cleaning of it stops, so
+// that a folder that became a Watch folder has nothing left to clean.
 class Monitor : public QObject
 {
     Q_OBJECT
@@ -120,8 +123,12 @@ private:
         QFuture<void> future;
         std::shared_ptr<std::atomic_bool> cancel;
         int generation = 0;
+        Folder::Kind kind = Folder::Kind::Matching;  // the kind that `result` is for
+        bool rescan = false;  // scan again once the work under way has stopped
     };
 
+    // The folder's kind changed: forgets its result, stops the work under way and scans again.
+    void restart(const QUuid &id, Folder::Kind kind);
     void cleanFolders(const QList<Folder> &folders, CleanMethod method);
     void syncFolders();
     // Reads the disks again on the worker thread, or once more after the read under way.

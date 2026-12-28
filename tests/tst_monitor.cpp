@@ -157,6 +157,54 @@ private slots:
         QVERIFY(QFile::exists(file));
     }
 
+    void changingTheKindDropsTheOldResult()
+    {
+        Monitor monitor(m_store.get());
+        QVERIFY(QDir(m_dir->path()).mkpath(QStringLiteral("data")));
+        const QString file = m_dir->filePath(QStringLiteral("data/file"));
+        QFile out(file);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        QCOMPARE(out.write(QByteArray(100000, 'x')), 100000);
+        out.close();
+        Folder f;
+        f.kind = Folder::Kind::Whole;
+        f.name = QStringLiteral("data");
+        f.path = m_dir->filePath(QStringLiteral("data"));
+        f.groupId = m_group;
+        f.id = m_store->addFolder(f);
+        QTRY_COMPARE(monitor.result(f.id).cleanableBytes, 100000);
+        QTRY_VERIFY(!monitor.isBusy());
+
+        // Nothing is left to clean at once, before the new scan ends.
+        f.kind = Folder::Kind::Watch;
+        m_store->updateFolder(f);
+        QCOMPARE(monitor.cleanableBytes(), 0);
+        QVERIFY(monitor.result(f.id).items.isEmpty());
+        QCOMPARE(monitor.state(f.id), Monitor::State::Scanning);
+        QTRY_VERIFY(monitor.result(f.id).totalBytes >= 100000);
+        QCOMPARE(monitor.result(f.id).cleanableBytes, 0);
+        QTRY_VERIFY(!monitor.isBusy());
+
+        // A change during a scan drops that scan, and the last kind wins.
+        f.kind = Folder::Kind::Whole;
+        m_store->updateFolder(f);
+        QCOMPARE(monitor.state(f.id), Monitor::State::Scanning);
+        f.kind = Folder::Kind::Watch;
+        m_store->updateFolder(f);
+        QTRY_VERIFY(monitor.result(f.id).valid && !monitor.isBusy());
+        QCOMPARE(monitor.result(f.id).cleanableBytes, 0);
+        QVERIFY(monitor.result(f.id).items.isEmpty());
+        QSignalSpy refused(&monitor, &Monitor::cleanRefused);
+        monitor.clean(f.id, CleanMethod::Delete);
+        QCOMPARE(refused.size(), 1);
+        QVERIFY(QFile::exists(file));
+
+        // Back to a Whole folder, it can be cleaned again.
+        f.kind = Folder::Kind::Whole;
+        m_store->updateFolder(f);
+        QTRY_COMPARE(monitor.result(f.id).cleanableBytes, 100000);
+    }
+
 private:
     void addFolder(const QString &name)
     {
