@@ -6,6 +6,19 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-28
+
+### Added
+
+- Folders can be added as watch-only (**Add > Watch-only folder**). The app shows how much space the
+  folder takes on the disk and can warn when it grows past a limit, and never deletes anything in
+  it.
+
+### Fixed
+
+- The totals and the Clean buttons update as soon as a scan or a cleaning ends, also when a disk is
+  slow to answer.
+
 ## [1.7.1] - 2026-12-21
 
 ### Fixed
