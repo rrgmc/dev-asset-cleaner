@@ -79,6 +79,24 @@ private slots:
         QTRY_COMPARE(monitor.volumes().size(), 2);
     }
 
+    void aSlowDiskDoesNotHoldUpTheSummary()
+    {
+        QSemaphore answer;
+        Monitor monitor(m_store.get());
+        const auto release = qScopeGuard([&answer] { answer.release(1000); });
+        monitor.setVolumeReader([&answer](const QStringList &) {
+            answer.acquire();
+            return QList<Volume>{};
+        });
+        // Whether the last summary came after the scan had finished.
+        bool upToDate = false;
+        connect(&monitor, &Monitor::summaryChanged, this,
+                [&] { upToDate = !monitor.isBusy() && !m_store->folders().isEmpty(); });
+        addFolder(QStringLiteral("a"));
+        QTRY_VERIFY(!monitor.isBusy());
+        QVERIFY(upToDate);
+    }
+
     void madeUpDisksIgnoreTheReader()
     {
         std::atomic_int reads = 0;

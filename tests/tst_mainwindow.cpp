@@ -95,6 +95,8 @@ private slots:
         settings.deleteDirectly = true;
         m_store->setSettings(settings);
         m_monitor = std::make_unique<Monitor>(m_store.get());
+        // This computer's own disks could be low on space and add their warning.
+        m_monitor->setVolumesForDisplay({});
         m_window = std::make_unique<MainWindow>(m_store.get(), m_monitor.get());
         m_window->setConfirmCleaning(false);
         m_window->showAndFocus();

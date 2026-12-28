@@ -193,6 +193,8 @@ void Monitor::finish(const QUuid &id, int generation, const ScanResult &result,
     if (result.valid)
         it->result = result;
     emit folderChanged(id);
+    // Not left to updateVolumes(), which answers only once the disks have been read.
+    emit summaryChanged();
     if (cleanResult)
         emit cleaned(id, *cleanResult);
     updateVolumes();
