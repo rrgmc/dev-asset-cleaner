@@ -6,6 +6,28 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-28
+
+### Added
+
+- A whole folder can become watch only, and the other way round, under **Kind** in the folder's
+  settings.
+- Whole folders, system folders included, can list their subfolders with a Clean button for each, such
+  as a cache with one folder per app. Turn on **Show and clean subfolders one by one** when you add
+  the folder or in its settings.
+- Watch-only folders can show the size of each subfolder. Turn on **Show the size of each
+  subfolder** in the folder's settings.
+
+### Changed
+
+- On macOS, a Trash that the app is not allowed to read is now shown as blocked by macOS, in the folder
+  list and in **Add system folders**, instead of "The folder cannot be read". Point at the folder to
+  see why.
+
+### Fixed
+
+- The list of subfolders is updated after the whole folder is cleaned from the same window.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added
