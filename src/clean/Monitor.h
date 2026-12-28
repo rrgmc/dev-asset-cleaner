@@ -35,7 +35,7 @@ struct Volume
 struct Warnings
 {
     QList<Volume> lowVolumes;   // the disks with a free space level
-    QList<QUuid> largeFolders;  // in the warnings, with more to clean than their own limit
+    QList<QUuid> largeFolders;  // over their own limit (Monitor::overOwnLimit)
     // The space to clean in the folders in the warnings (warningCleanableBytes) against the
     // settings' levels. A folder over its own limit makes it at least Low.
     Severity cleanLevel = Severity::None;
@@ -70,7 +70,8 @@ public:
     void rescan(const QUuid &id);
     void rescanAll();
     // Scans the folder again and deletes what it finds, or moves it to the trash. Refused
-    // while the folder is busy, and for unsafe Whole folders (see Scanner::unsafeWholeReason).
+    // while the folder is busy, for unsafe Whole folders (see Scanner::unsafeWholeReason), and
+    // always for Watch folders.
     void clean(const QUuid &id, CleanMethod method);
     void cleanAll(CleanMethod method);
     // The same for the folders of these groups only.
@@ -85,6 +86,11 @@ public:
     qint64 groupCleanableBytes(const QList<QUuid> &groupIds) const;
     // The same over the folders that count in the warnings (Folder::inWarnings).
     qint64 warningCleanableBytes() const;
+
+    // What the folder's own warning size limits: the space to clean, or a Watch folder's size.
+    qint64 measuredBytes(const Folder &folder) const;
+    // The folder counts in the warnings and is over its own warning size.
+    bool overOwnLimit(const Folder &folder) const;
 
     QList<Volume> volumes() const;
     Warnings warnings() const;

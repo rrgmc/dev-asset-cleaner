@@ -66,6 +66,25 @@ private slots:
         m_dir.reset();
     }
 
+    void watchedFoldersCountDiskSpace()
+    {
+        // A sparse file, as disk images are: large, with next to nothing on the disk.
+        QVERIFY(QDir().mkpath(path("images")));
+        QFile image(path("images/disk.img"));
+        QVERIFY(image.open(QIODevice::WriteOnly));
+        QVERIFY(image.resize(64 * 1024 * 1024));
+        image.close();
+        const ScanResult r = Scanner::scanWatched(path("images"));
+        QVERIFY(r.valid);
+        QVERIFY(r.items.isEmpty());
+        QCOMPARE(r.cleanableBytes, 0);
+#ifdef Q_OS_UNIX
+        // NTFS makes a file sparse only when asked to.
+        QVERIFY(r.totalBytes < 1024 * 1024);
+#endif
+        QVERIFY(!Scanner::scanWatched(path("nope")).error.isEmpty());
+    }
+
     void rulesFindOnlyMatchingFolders()
     {
         const ScanResult r = Scanner::scan(m_dir->path(), {builtIn("rust")});

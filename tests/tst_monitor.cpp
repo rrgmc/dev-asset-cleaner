@@ -4,7 +4,9 @@
 #include "model/Store.h"
 
 #include <QDir>
+#include <QFile>
 #include <QSemaphore>
+#include <QSignalSpy>
 #include <QStorageInfo>
 #include <QScopeGuard>
 #include <QTemporaryDir>
@@ -111,6 +113,48 @@ private slots:
         QTest::qWait(50);
         QCOMPARE(reads.load(), 0);
         QCOMPARE(monitor.volumes().first().rootPath, QStringLiteral("R:/"));
+    }
+
+    void watchFoldersAreMeasuredAndNeverCleaned()
+    {
+        Monitor monitor(m_store.get());
+        QVERIFY(QDir(m_dir->path()).mkpath(QStringLiteral("data/sub")));
+        const QString file = m_dir->filePath(QStringLiteral("data/sub/file"));
+        QFile out(file);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        QCOMPARE(out.write(QByteArray(100000, 'x')), 100000);
+        out.close();
+
+        Folder f;
+        f.kind = Folder::Kind::Watch;
+        f.name = QStringLiteral("data");
+        f.path = m_dir->filePath(QStringLiteral("data"));
+        f.groupId = m_group;
+        f.warnBytes = 50000;
+        const QUuid id = m_store->addFolder(f);
+        QTRY_VERIFY(monitor.result(id).valid && !monitor.isBusy());
+        const ScanResult r = monitor.result(id);
+        QVERIFY(r.totalBytes >= 100000);
+        QCOMPARE(r.cleanableBytes, 0);
+        QVERIFY(r.items.isEmpty());
+        QCOMPARE(monitor.cleanableBytes(), 0);
+
+        // Its own limit is on its size.
+        QCOMPARE(monitor.warnings().largeFolders, QList<QUuid>{id});
+        QCOMPARE(monitor.warnings().cleanLevel, Severity::Low);
+
+        // Cleaning everything skips it, and cleaning it by itself is refused.
+        QSignalSpy cleaned(&monitor, &Monitor::cleaned);
+        QSignalSpy refused(&monitor, &Monitor::cleanRefused);
+        monitor.cleanAll(CleanMethod::Delete);
+        monitor.cleanGroups({m_group}, CleanMethod::Delete);
+        QVERIFY(!monitor.isBusy());
+        QCOMPARE(refused.size(), 0);
+        monitor.clean(id, CleanMethod::Delete);
+        QVERIFY(!monitor.isBusy());
+        QCOMPARE(refused.size(), 1);
+        QCOMPARE(cleaned.size(), 0);
+        QVERIFY(QFile::exists(file));
     }
 
 private:

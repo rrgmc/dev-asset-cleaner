@@ -81,9 +81,11 @@ void CleanableListView::mouseDoubleClickEvent(QMouseEvent *event)
 {
     const QPoint pos = event->position().toPoint();
     const QModelIndex index = indexAt(pos);
-    // A double click on the button is two clicks on it, not an activation.
+    // A double click on the button is two clicks on it, not an activation. A folder that is only
+    // watched has no button there.
     if (index.isValid() && event->button() == Qt::LeftButton
-        && !FolderDelegate::buttonRect(visualRect(index), fontMetrics()).contains(pos)) {
+        && (index.data(FolderModel::WatchedBytesRole).isValid()
+            || !FolderDelegate::buttonRect(visualRect(index), fontMetrics()).contains(pos))) {
         rowDoubleClicked(index);
         return;
     }

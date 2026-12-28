@@ -217,9 +217,9 @@ void DetectDialog::finished()
         m_status->setText(tr("Cleaning with every type found would free %1.")
                               .arg(Format::bytes(result.cleanableBytes)));
     }
-    if (isWholeFolder()) {
-        m_status->setText(tr("This folder is in the list as a whole folder. A folder's kind does "
-                             "not change, so it cannot use these types."));
+    if (isOtherKind()) {
+        m_status->setText(tr("This folder is already in the list as another kind of folder. A "
+                             "folder's kind does not change, so it cannot use these types."));
     }
 
     const QDir base(path());
@@ -264,10 +264,10 @@ void DetectDialog::updateButtons()
     m_search->setEnabled(running || !m_path->text().trimmed().isEmpty());
     m_path->setEnabled(!running);
     m_exclude->setEnabled(!running && !m_path->text().trimmed().isEmpty());
-    m_ok->setEnabled(!running && !typeIds().isEmpty() && !isWholeFolder());
+    m_ok->setEnabled(!running && !typeIds().isEmpty() && !isOtherKind());
 }
 
-bool DetectDialog::isWholeFolder() const
+bool DetectDialog::isOtherKind() const
 {
     const Folder *f = m_store->folderWithPath(path());
     return f && f->kind != Folder::Kind::Matching;

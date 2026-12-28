@@ -665,6 +665,34 @@ private slots:
         QVERIFY(buttons && buttons->button(QDialogButtonBox::Ok)->isEnabled());
     }
 
+    void watchFoldersOfferNoCleaning()
+    {
+        const QString cache = QDir::cleanPath(m_dir->filePath(QStringLiteral("cache")));
+        m_window->addFolderPath(cache, Folder::Kind::Watch);
+        QTRY_VERIFY(!m_monitor->isBusy());
+        auto *list = m_window->findChild<FolderListView *>();
+        QVERIFY(list);
+        const QModelIndex row = list->model()->index(0, 0);
+        QCOMPARE(row.data(FolderModel::TypesRole).toString(), Folder::kindName(Folder::Kind::Watch));
+        QVERIFY(row.data(FolderModel::WatchedBytesRole).toLongLong() > 0);
+        QVERIFY(!row.data(FolderModel::CanCleanRole).toBool());
+        for (QAction *action : m_window->findChildren<QAction *>()) {
+            if (action->text().startsWith(QStringLiteral("&Clean"))
+                || action->text().startsWith(QStringLiteral("&Show what cleaning")))
+                QVERIFY2(!action->isEnabled(), qPrintable(action->text()));
+        }
+
+        // The dialog has no types and hides the excluded folders.
+        FolderDialog dialog(m_store.get(), m_store->folders().first());
+        dialog.show();
+        QVERIFY(!dialog.findChild<QListWidget *>());
+        for (QLabel *label : dialog.findChildren<QLabel *>()) {
+            if (label->text() == QStringLiteral("&Excluded:"))
+                QVERIFY(!label->isVisible());
+        }
+        QCOMPARE(dialog.folder().kind, Folder::Kind::Watch);
+    }
+
     void detectDialogLeavesWholeFoldersAlone()
     {
         writeFile(m_dir->filePath(QStringLiteral("projects/web/package.json")), 5);

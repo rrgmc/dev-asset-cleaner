@@ -78,6 +78,7 @@ qt_add_library(dac_core STATIC
     src/model/Group.h
     src/model/Store.h src/model/Store.cpp
     src/model/TestMode.h src/model/TestMode.cpp
+    src/clean/DiskSize.h
     src/clean/KnownCaches.h src/clean/KnownCaches.cpp
     src/clean/Monitor.h src/clean/Monitor.cpp
     src/clean/Scanner.h src/clean/Scanner.cpp
@@ -86,11 +87,11 @@ qt_add_library(dac_core STATIC
 target_include_directories(dac_core PUBLIC src)
 target_link_libraries(dac_core PUBLIC Qt6::Gui Qt6::Concurrent)
 if(WIN32)
-    target_sources(dac_core PRIVATE src/clean/SystemFolders_win.cpp)
+    target_sources(dac_core PRIVATE src/clean/DiskSize_win.cpp src/clean/SystemFolders_win.cpp)
     # SystemFolders reads the user's security identifier for the Recycle Bin folders.
     target_link_libraries(dac_core PRIVATE advapi32)
 else()
-    target_sources(dac_core PRIVATE src/clean/SystemFolders_unix.cpp)
+    target_sources(dac_core PRIVATE src/clean/DiskSize_unix.cpp src/clean/SystemFolders_unix.cpp)
 endif()
 
 # Widgets, shared by the app and the GUI test.

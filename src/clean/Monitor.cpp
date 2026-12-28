@@ -18,6 +18,11 @@ using FolderScan = std::function<ScanResult(const CancelCheck &)>;
 // Scans the folder as its kind says, with copies of what that needs, for another thread.
 FolderScan folderScan(const Store *store, const Folder &f)
 {
+    if (f.kind == Folder::Kind::Watch) {
+        return [path = f.path](const CancelCheck &canceled) {
+            return Scanner::scanWatched(path, canceled);
+        };
+    }
     if (f.kind == Folder::Kind::Whole) {
         return [path = f.path, excludes = f.excludes](const CancelCheck &canceled) {
             return Scanner::scanWhole(path, canceled, excludes);
@@ -116,6 +121,10 @@ void Monitor::clean(const QUuid &id, CleanMethod method)
     Entry &entry = m_entries[id];
     if (entry.state != State::Idle)
         return;
+    if (f->kind == Folder::Kind::Watch) {
+        emit cleanRefused(id, tr("The folder is only watched. Nothing in it is ever deleted."));
+        return;
+    }
     if (f->kind == Folder::Kind::Whole) {
         const QString reason = Scanner::unsafeWholeReason(f->path);
         if (!reason.isEmpty()) {
@@ -164,6 +173,8 @@ void Monitor::cleanGroups(const QList<QUuid> &groupIds, CleanMethod method)
 void Monitor::cleanFolders(const QList<Folder> &folders, CleanMethod method)
 {
     for (const Folder &f : folders) {
+        if (f.kind == Folder::Kind::Watch)
+            continue;
         if (result(f.id).cleanableBytes > 0 || !result(f.id).valid)
             clean(f.id, method);
     }
@@ -226,6 +237,17 @@ qint64 Monitor::warningCleanableBytes() const
     return total;
 }
 
+qint64 Monitor::measuredBytes(const Folder &folder) const
+{
+    const ScanResult r = result(folder.id);
+    return folder.kind == Folder::Kind::Watch ? r.totalBytes : r.cleanableBytes;
+}
+
+bool Monitor::overOwnLimit(const Folder &folder) const
+{
+    return folder.inWarnings && folder.warnBytes > 0 && measuredBytes(folder) > folder.warnBytes;
+}
+
 QList<Volume> Monitor::volumes() const
 {
     return m_volumes;
@@ -240,7 +262,7 @@ Warnings Monitor::warnings() const
         w.freeLevel = std::max(w.freeLevel, v.level);
     }
     for (const Folder &f : m_store->folders()) {
-        if (f.inWarnings && f.warnBytes > 0 && result(f.id).cleanableBytes > f.warnBytes)
+        if (overOwnLimit(f))
             w.largeFolders.append(f.id);
     }
     w.cleanLevel =
