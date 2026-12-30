@@ -236,7 +236,8 @@ work in the main checkout's working tree, which stays on `master`.
   a dialog on the screen that holds its window when Qt's record of that window's screen is
   stale, as after a monitor came on after sign-in. A tray click shows a
   window that is on another desktop instead of hiding it. On macOS,
-  `MacApp::moveToActiveSpace` gives the window the move-to-active-Space behaviour instead. As
+  `MacApp::moveToActiveSpace` gives the window the move-to-active-Space behaviour instead, for
+  2 s: left on it, a Dock click would move the window rather than go to its Space. As
   in favdir.
 - Qt's macOS style (6.8 to 6.10) draws no usable check boxes in item views on macOS 27: at
   most a misplaced box on the first row. `ItemCheckStyle` replaces its
