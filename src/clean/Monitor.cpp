@@ -148,7 +148,7 @@ void Monitor::cleanChosen(const QUuid &id, const QStringList &paths, CleanMethod
         QList<ScanItem> items;
         for (const Finding &f : scan.findings) {
             if (f.verdict != Verdict::Kept && paths.contains(f.path))
-                items.append(ScanItem{f.path, f.bytes, f.toolId});
+                items.append(ScanItem{f.path, f.bytes, f.toolId, f.with});
         }
         return items;
     });
