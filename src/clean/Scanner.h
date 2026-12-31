@@ -28,6 +28,7 @@ enum class Verdict {
 // Something an app stores, found by its cleaner.
 struct Finding
 {
+    // Tells it apart from the others. When it is not a file, a name for the user instead.
     QString path;
     qint64 bytes = 0;
     Verdict verdict = Verdict::Kept;
@@ -42,6 +43,9 @@ struct Finding
     // What the user should know before looking at the items, such as that the app is running. The
     // findings it concerns share the text, which is shown once, above the list.
     QString notice;
+    // False for what only the app knows, such as an image inside Docker's disk image. The cleaner
+    // gives its size, and only the app's own tool can delete it.
+    bool isFile = true;
 };
 
 struct ScanResult

@@ -1,6 +1,7 @@
 #include "clean/AndroidCleaner.h"
 #include "clean/AppCleaner.h"
 #include "clean/ClaudeCleaner.h"
+#include "clean/DockerCleaner.h"
 #include "clean/Monitor.h"
 #include "clean/XcodeCleaner.h"
 #include "model/Store.h"
@@ -11,10 +12,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QSemaphore>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
+#include <QUuid>
 
 #ifdef Q_OS_MACOS
 #include <fcntl.h>
@@ -84,6 +90,107 @@ struct FakeSimctl
                                              {"state", state},
                                              {"deletable", deletable},
                                              {"lastUsedAt", lastUsed}});
+    }
+};
+
+const QStringList DockerParts{QStringLiteral("build-cache"), QStringLiteral("images"),
+                              QStringLiteral("containers")};
+
+// The id of made-up image or container number `n`, without the image's "sha256:".
+QString dockerId(int n)
+{
+    return QStringLiteral("%1").arg(n, 64, 16, QLatin1Char('0'));
+}
+
+// Stands in for Docker's engine, with made-up images and containers.
+struct FakeDocker
+{
+    QJsonArray images;
+    QJsonArray containers;  // as in a list
+    QJsonObject details;    // of containers, by id
+    QJsonArray cache;
+    QJsonArray volumes;
+    QList<QByteArray> changes;
+    int status = 200;
+
+    DockerEngine::Reply request(const QByteArray &method, const QByteArray &target)
+    {
+        const auto json = [](const auto &value) {
+            return DockerEngine::Reply{200, QJsonDocument(value).toJson(), {}};
+        };
+        if (status != 200)
+            return {status, {}, QStringLiteral("made-up failure")};
+        if (method != "GET") {
+            changes.append(method + ' ' + target);
+            return {200, "{}", {}};
+        }
+        if (target == "/system/df")
+            return json(QJsonObject{{"Images", images},
+                                    {"Containers", containers},
+                                    {"Volumes", volumes},
+                                    {"BuildCache", cache}});
+        if (target == "/containers/json?all=1")
+            return json(containers);
+        const QString id = QString::fromLatin1(target).section('/', 2, 2);
+        if (target.startsWith("/containers/"))
+            return json(details.value(id).toObject());
+        for (const QJsonValue &image : std::as_const(images)) {
+            if (image.toObject().value("Id").toString() == id)
+                return json(image.toObject());
+        }
+        return {404, {}, QStringLiteral("no such image")};
+    }
+
+    DockerCleaner::Engine engine()
+    {
+        return [this](const QByteArray &method, const QByteArray &target, const CancelCheck &) {
+            return request(method, target);
+        };
+    }
+
+    void addImage(int n, const QStringList &names, double size, double shared, int containerCount)
+    {
+        images.append(QJsonObject{{"Id", "sha256:" + dockerId(n)},
+                                  {"RepoTags", QJsonArray::fromStringList(names)},
+                                  {"Created", 1700000000},
+                                  {"Size", size},
+                                  {"SharedSize", shared},
+                                  {"Containers", containerCount}});
+    }
+
+    void addContainer(int n, const QString &name, const QString &image, const QString &state,
+                      const QString &finished, const QString &created)
+    {
+        containers.append(QJsonObject{{"Id", dockerId(n)},
+                                      {"Names", QJsonArray{"/" + name}},
+                                      {"Image", image},
+                                      {"ImageID", "sha256:" + dockerId(999)},
+                                      {"State", state},
+                                      {"SizeRw", 500}});
+        details.insert(dockerId(n), QJsonObject{{"Created", created},
+                                                {"State", QJsonObject{{"FinishedAt", finished}}}});
+    }
+
+    void fill()
+    {
+        const QString never = QStringLiteral("0001-01-01T00:00:00Z");
+        addImage(1, {"used:1"}, 9000, 0, 1);
+        addImage(2, {"by-name:1"}, 9000, 0, -1);
+        addImage(3, {"free:1", "registry.example:5000/team/free:2"}, 9000, 4000, 0);
+        addImage(4, {"<none>:<none>"}, 7000, -1, 0);
+        addContainer(11, "running", "by-name:1", "running", never, daysAgo(90));
+        addContainer(12, "paused", "other", "paused", never, daysAgo(90));
+        addContainer(13, "recent", "other", "exited", daysAgo(3), daysAgo(90));
+        addContainer(14, "old", "other", "exited", daysAgo(60), daysAgo(90));
+        addContainer(15, "never", "other", "created", never, daysAgo(90));
+        addContainer(16, "undated", "other", "exited", {}, {});
+        addContainer(17, "odd", "other", "something new", daysAgo(60), daysAgo(90));
+        cache.append(QJsonObject{{"InUse", false}, {"Shared", false}, {"Size", 100}});
+        cache.append(QJsonObject{{"InUse", false}, {"Shared", false}, {"Size", 20}});
+        cache.append(QJsonObject{{"InUse", true}, {"Shared", false}, {"Size", 3000}});
+        cache.append(QJsonObject{{"InUse", false}, {"Shared", true}, {"Size", 4000}});
+        volumes.append(QJsonObject{{"Name", "data"}, {"UsageData", QJsonObject{{"Size", 800}}}});
+        volumes.append(QJsonObject{{"Name", "new"}, {"UsageData", QJsonObject{{"Size", -1}}}});
     }
 };
 
@@ -306,6 +413,176 @@ private slots:
         QCOMPARE(failed.freedBytes, 0);
         QCOMPARE(failed.failures.size(), 1);
         QVERIFY(failed.failures.first().contains("made-up failure"));
+    }
+
+    void dockerDataIsSorted()
+    {
+        FakeDocker docker;
+        docker.fill();
+        const DockerCleaner cleaner(docker.engine());
+        const ScanResult result = AppCleaners::scan(cleaner, root(), DockerParts);
+        const QHash<QString, Verdict> expected{
+            {"Image: used:1", Verdict::Kept},
+            {"Image: by-name:1", Verdict::Kept},
+            {"Image: free:1, registry.example:5000/team/free:2", Verdict::Choice},
+            {"Image without a name: 000000000000", Verdict::Choice},
+            {"Container: running", Verdict::Kept},
+            {"Container: paused", Verdict::Kept},
+            {"Container: recent", Verdict::Kept},
+            {"Container: old", Verdict::Choice},
+            {"Container: never", Verdict::Choice},
+            {"Container: undated", Verdict::Kept},
+            {"Container: odd", Verdict::Kept},
+            {"Build cache", Verdict::Choice},
+            {"Volumes: 2", Verdict::Kept},
+        };
+        QCOMPARE(verdicts(result.findings), expected);
+        // Everything goes for good, so the folder's Clean button deletes none of it.
+        QVERIFY(result.items.isEmpty());
+        QCOMPARE(result.cleanableBytes, 0);
+
+        QHash<QString, qint64> sizes;
+        QSet<QString> paths;
+        for (const Finding &f : result.findings) {
+            QVERIFY(!f.isFile);
+            QVERIFY(!f.reason.isEmpty());
+            sizes.insert(f.name, f.bytes);
+            paths.insert(f.path);
+        }
+        QCOMPARE(paths.size(), result.findings.size());
+        QCOMPARE(sizes.value("Image: free:1, registry.example:5000/team/free:2"), 5000);
+        QCOMPARE(sizes.value("Image without a name: 000000000000"), 7000);
+        QCOMPARE(sizes.value("Container: old"), 500);
+        QCOMPARE(sizes.value("Build cache"), 120);
+        QCOMPARE(sizes.value("Volumes: 2"), 800);
+
+        QVERIFY(AppCleaners::scan(cleaner, root(), {}).findings.isEmpty());
+        QCOMPARE(verdicts(cleaner.find(root(), {"build-cache"}, {})).size(), 2);  // and the volumes
+        // The images in use are known also without the containers part.
+        QCOMPARE(verdicts(cleaner.find(root(), {"images"}, {})).value("Image: by-name:1"),
+                 Verdict::Kept);
+    }
+
+    void dockerThatDoesNotAnswerDeletesNothing()
+    {
+        FakeDocker docker;
+        docker.fill();
+        const DockerCleaner cleaner(docker.engine());
+        for (const int status : {0, 500}) {
+            docker.status = status;
+            const ScanResult result = AppCleaners::scan(cleaner, root(), DockerParts);
+            QCOMPARE(result.findings.size(), 1);
+            QCOMPARE(result.findings.first().verdict, Verdict::Kept);
+            QVERIFY(result.findings.first().notice.contains("made-up failure"));
+            QString error;
+            QVERIFY(!cleaner.removeByTool("build-cache", &error));
+            QCOMPARE(error, QString("made-up failure"));
+        }
+        // Without the containers, any image could be in use.
+        const DockerCleaner partial([](const QByteArray &, const QByteArray &, const CancelCheck &) {
+            return DockerEngine::Reply{200, R"({"Images": [], "BuildCache": []})", {}};
+        });
+        const QList<Finding> found = partial.find(root(), DockerParts, {});
+        QCOMPARE(found.size(), 1);
+        QCOMPARE(found.first().verdict, Verdict::Kept);
+    }
+
+    void dockerDeletesWhatIsChosen()
+    {
+        FakeDocker docker;
+        docker.fill();
+        const DockerCleaner cleaner(docker.engine());
+        QList<ScanItem> items;
+        for (const Finding &f : AppCleaners::scan(cleaner, root(), DockerParts).findings) {
+            if (f.verdict == Verdict::Choice)
+                items.append(ScanItem{f.path, f.bytes, f.toolId, f.with});
+        }
+        // Also when cleaning moves to the trash.
+        const CleanResult cleaned = AppCleaners::clean(cleaner, items, CleanMethod::Trash);
+        QVERIFY2(cleaned.failures.isEmpty(), qPrintable(cleaned.failures.join('\n')));
+        QCOMPARE(cleaned.freedBytes, 5000 + 7000 + 500 + 500 + 120);
+        QCOMPARE(cleaned.trashedBytes, 0);
+        const QSet<QByteArray> expected{
+            "DELETE /images/free:1",
+            "DELETE /images/registry.example:5000/team/free:2",
+            "DELETE /images/sha256:" + dockerId(4).toLatin1(),
+            "DELETE /containers/" + dockerId(14).toLatin1(),
+            "DELETE /containers/" + dockerId(15).toLatin1(),
+            "POST /build/prune?all=true",
+        };
+        QCOMPARE(QSet<QByteArray>(docker.changes.cbegin(), docker.changes.cend()), expected);
+        QCOMPARE(docker.changes.size(), expected.size());
+
+        // A container made since the scan keeps its image, with all its names.
+        docker.changes.clear();
+        docker.addContainer(18, "since", "free:1", "created", {}, daysAgo(0));
+        QString error;
+        QVERIFY(!cleaner.removeByTool("image:sha256:" + dockerId(3), &error));
+        QVERIFY(!error.isEmpty());
+
+        // Nothing but the ids that a scan gives.
+        for (const QString &id : {QString("image:free:1"), QString("image:"), QString("container:old"),
+                                  "container:" + dockerId(14) + "/../x",
+                                  "container:" + dockerId(14) + "\n", QString("volume:data"),
+                                  QString("build-cache:all"), QString()}) {
+            error.clear();
+            QVERIFY(!cleaner.removeByTool(id, &error));
+            QVERIFY(!error.isEmpty());
+        }
+        QVERIFY(docker.changes.isEmpty());
+    }
+
+    void dockerEngineAnswersOverItsSocket()
+    {
+        const QString name = "dac-test-" + QUuid::createUuid().toString(QUuid::Id128).left(12);
+        QVERIFY(DockerEngine::request(name, "GET", "/missing").error.contains("not running"));
+
+        const QList<QByteArray> answers{
+            "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"a\": \"\r\n\r\n\"}",
+            "HTTP/1.1 409 Conflict\r\n\r\n{\"message\": \"in use\"}",
+            "HTTP/1.0 500 Error\r\n\r\n",
+            "nonsense",
+        };
+        QList<QByteArray> requests;
+        QString fullName;
+        QSemaphore listening;
+        const std::unique_ptr<QThread> server(QThread::create([&] {
+            QLocalServer local;
+            if (local.listen(name))
+                fullName = local.fullServerName();
+            listening.release();
+            for (const QByteArray &answer : answers) {
+                if (!local.waitForNewConnection(10000))
+                    return;
+                const std::unique_ptr<QLocalSocket> client(local.nextPendingConnection());
+                QByteArray request;
+                while (!request.endsWith("\r\n\r\n") && client->waitForReadyRead(10000))
+                    request += client->readAll();
+                requests.append(request);
+                client->write(answer);
+                client->waitForBytesWritten(10000);
+                client->disconnectFromServer();
+            }
+        }));
+        server->start();
+        listening.acquire();
+        QVERIFY(!fullName.isEmpty());
+        const DockerEngine::Reply good = DockerEngine::request(fullName, "GET", "/system/df");
+        const DockerEngine::Reply refused = DockerEngine::request(fullName, "DELETE", "/images/a:1");
+        const DockerEngine::Reply failed = DockerEngine::request(fullName, "GET", "/x");
+        const DockerEngine::Reply nonsense = DockerEngine::request(fullName, "GET", "/x");
+        QVERIFY(server->wait(20000));
+
+        QVERIFY(good.ok());
+        QCOMPARE(good.body, QByteArray("{\"a\": \"\r\n\r\n\"}"));
+        QVERIFY(requests.value(0).startsWith("GET /v1.44/system/df HTTP/1.0\r\n"));
+        QVERIFY(requests.value(1).startsWith("DELETE /v1.44/images/a:1 HTTP/1.0\r\n"));
+        QCOMPARE(refused.status, 409);
+        QVERIFY(!refused.ok());
+        QCOMPARE(refused.error, QString("in use"));
+        QVERIFY(failed.error.contains("500"));
+        QCOMPARE(nonsense.status, 0);
+        QVERIFY(!nonsense.error.isEmpty());
     }
 
     void claudeProfilesAreSorted()

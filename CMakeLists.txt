@@ -82,6 +82,8 @@ qt_add_library(dac_core STATIC
     src/clean/AppCleaner.h src/clean/AppCleaner.cpp
     src/clean/ClaudeCleaner.h src/clean/ClaudeCleaner.cpp
     src/clean/DiskSize.h
+    src/clean/DockerCleaner.h src/clean/DockerCleaner.cpp
+    src/clean/DockerEngine.h src/clean/DockerEngine.cpp
     src/clean/FileLock.h
     src/clean/KnownCaches.h src/clean/KnownCaches.cpp
     src/clean/Monitor.h src/clean/Monitor.cpp
@@ -92,7 +94,7 @@ qt_add_library(dac_core STATIC
     src/clean/XcodeCleaner.h src/clean/XcodeCleaner.cpp
 )
 target_include_directories(dac_core PUBLIC src)
-target_link_libraries(dac_core PUBLIC Qt6::Gui Qt6::Concurrent)
+target_link_libraries(dac_core PUBLIC Qt6::Gui Qt6::Concurrent Qt6::Network)
 if(WIN32)
     target_sources(dac_core PRIVATE src/clean/DiskSize_win.cpp src/clean/SystemFolders_win.cpp)
     # SystemFolders reads the user's security identifier for the Recycle Bin folders.
