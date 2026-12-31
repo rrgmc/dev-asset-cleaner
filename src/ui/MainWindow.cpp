@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "AppInfo.h"
+#include "CleanAllDialog.h"
 #include "CleanChoice.h"
 #include "AppsDialog.h"
 #include "DetectDialog.h"
@@ -1323,50 +1324,22 @@ void MainWindow::showCleanDetails(const QUuid &id, CleanDetailsDialog::Tab tab)
 
 void MainWindow::cleanAll(bool everything)
 {
-    const QList<QUuid> groups = selectedGroups();
-    const qint64 cleanable =
-        everything ? m_monitor->cleanableBytes() : m_monitor->groupCleanableBytes(groups);
-    if (cleanable <= 0)
+    QList<QUuid> groups;
+    if (everything) {
+        for (const Group &g : m_store->groups())
+            groups.append(g.id);
+    } else {
+        groups = selectedGroups();
+    }
+    if (m_monitor->groupCleanableBytes(groups) <= 0)
         return;
     const CleanMethod method = CleanChoice::method(m_store->settings());
-    if (m_confirmCleaning) {
-        QStringList lines;
-        bool trashes = false;  // a folder that cleaning deletes in, though it moves to the trash
-        for (const Folder &f : everything ? m_store->folders() : m_store->foldersIn(groups)) {
-            const ScanResult r = m_monitor->result(f.id);
-            if (r.cleanableBytes <= 0)
-                continue;
-            lines.append(QStringLiteral("• %1: %2").arg(f.name, Format::bytes(r.cleanableBytes)));
-            trashes = trashes || CleanChoice::forFolder(method, f.path) != method;
-        }
-        const bool deletes = method == CleanMethod::Delete;
-        const QString question =
-            deletes ? everything
-                          ? tr("Delete what every folder's types match, about %1? This cannot be "
-                               "undone.")
-                          : tr("Delete what the types of the selected groups' folders match, about "
-                               "%1? This cannot be undone.")
-            : everything
-                ? tr("Move what every folder's types match, about %1, to the %2?")
-                : tr("Move what the types of the selected groups' folders match, about %1, to "
-                     "the %2?");
-        QMessageBox box(QMessageBox::Warning, everything ? tr("Clean everything") : tr("Clean groups"),
-                        deletes ? question.arg(Format::bytes(cleanable))
-                                : question.arg(Format::bytes(cleanable), CleanChoice::trashName()),
-                        QMessageBox::Cancel, this);
-        if (trashes)
-            lines.append(tr("What is already in a trash is deleted for good."));
-        box.setInformativeText(lines.join(QLatin1Char('\n')));
-        QPushButton *ok = CleanChoice::addConfirmButton(box, deletes);
-        box.setDefaultButton(QMessageBox::Cancel);
-        box.exec();
-        if (box.clickedButton() != ok)
-            return;
-    }
-    if (everything)
-        m_monitor->cleanAll(method);
-    else
-        m_monitor->cleanGroups(groups, method);
+    CleanAllDialog dialog(m_store, m_monitor, groups, method, this);
+    dialog.setWindowTitle(everything ? tr("Clean everything") : tr("Clean the selected groups"));
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    for (const CleanAllDialog::Choice &choice : dialog.chosen())
+        m_monitor->cleanItems(choice.folderId, choice.paths, method);
 }
 
 void MainWindow::addGroup()

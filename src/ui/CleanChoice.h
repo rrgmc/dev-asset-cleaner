@@ -29,6 +29,9 @@ CleanMethod forFolder(CleanMethod method, const QString &path);
 // part of the shortcut itself (Ctrl+Shift+K).
 void ignoreShiftInShortcuts(QAction *action);
 
+// The words on a button that confirms cleaning: "Delete" or "Move to Trash".
+QString confirmText(bool deletes);
+
 // Adds the button that confirms cleaning to `box`: Delete, or Move to the trash.
 QPushButton *addConfirmButton(QMessageBox &box, bool deletes);
 

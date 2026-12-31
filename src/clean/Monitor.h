@@ -79,10 +79,11 @@ public:
     // The same for an App folder, but deletes only these paths, among them any that its cleaner
     // leaves to the user (Verdict::Choice). A path the new scan keeps or no longer finds stays.
     void cleanChosen(const QUuid &id, const QStringList &paths, CleanMethod method);
-    void cleanAll(CleanMethod method);
-    // The same for the folders of these groups only.
+    // The same as clean(), but deletes only these paths. A path the new scan would not clean stays,
+    // also one that has become the user's choice, and what only the new scan finds stays too.
+    void cleanItems(const QUuid &id, const QStringList &paths, CleanMethod method);
+    // Rescans the folders of these groups only.
     void rescanGroups(const QList<QUuid> &groupIds);
-    void cleanGroups(const QList<QUuid> &groupIds, CleanMethod method);
     // Asks running work to stop and waits for it.
     void cancelAll();
 
@@ -135,7 +136,6 @@ private:
     // Picks what to delete from the scan just before.
     using ItemPicker = std::function<QList<ScanItem>(const ScanResult &)>;
     void startClean(const QUuid &id, CleanMethod method, const ItemPicker &pick);
-    void cleanFolders(const QList<Folder> &folders, CleanMethod method);
     void syncFolders();
     // Reads the disks again on the worker thread, or once more after the read under way.
     void updateVolumes();

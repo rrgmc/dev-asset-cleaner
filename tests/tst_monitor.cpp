@@ -143,18 +143,52 @@ private slots:
         QCOMPARE(monitor.warnings().largeFolders, QList<QUuid>{id});
         QCOMPARE(monitor.warnings().cleanLevel, Severity::Low);
 
-        // Cleaning everything skips it, and cleaning it by itself is refused.
+        // Cleaning it is refused.
         QSignalSpy cleaned(&monitor, &Monitor::cleaned);
         QSignalSpy refused(&monitor, &Monitor::cleanRefused);
-        monitor.cleanAll(CleanMethod::Delete);
-        monitor.cleanGroups({m_group}, CleanMethod::Delete);
-        QVERIFY(!monitor.isBusy());
-        QCOMPARE(refused.size(), 0);
         monitor.clean(id, CleanMethod::Delete);
+        monitor.cleanItems(id, {file}, CleanMethod::Delete);
         QVERIFY(!monitor.isBusy());
-        QCOMPARE(refused.size(), 1);
+        QCOMPARE(refused.size(), 2);
         QCOMPARE(cleaned.size(), 0);
         QVERIFY(QFile::exists(file));
+    }
+
+    void cleaningItemsLeavesTheOthers()
+    {
+        Monitor monitor(m_store.get());
+        QVERIFY(QDir(m_dir->path()).mkpath(QStringLiteral("data")));
+        const auto file = [this](const QString &name) {
+            return m_dir->filePath(QStringLiteral("data/") + name);
+        };
+        const auto write = [&file](const QString &name) {
+            QFile out(file(name));
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            QCOMPARE(out.write(QByteArray(100, 'x')), 100);
+        };
+        write(QStringLiteral("a"));
+        write(QStringLiteral("b"));
+        Folder f;
+        f.kind = Folder::Kind::Whole;
+        f.name = QStringLiteral("data");
+        f.path = m_dir->filePath(QStringLiteral("data"));
+        f.groupId = m_group;
+        f.id = m_store->addFolder(f);
+        QTRY_COMPARE(monitor.result(f.id).cleanableBytes, 200);
+        QTRY_VERIFY(!monitor.isBusy());
+
+        // What came after the last scan stays, and so does a path outside the folder.
+        write(QStringLiteral("late"));
+        QFile outside(m_dir->filePath(QStringLiteral("outside")));
+        QVERIFY(outside.open(QIODevice::WriteOnly));
+        monitor.cleanItems(f.id, {file(QStringLiteral("a")), outside.fileName()},
+                           CleanMethod::Delete);
+        QTRY_VERIFY(!monitor.isBusy());
+        QVERIFY(!QFile::exists(file(QStringLiteral("a"))));
+        QVERIFY(QFile::exists(file(QStringLiteral("b"))));
+        QVERIFY(QFile::exists(file(QStringLiteral("late"))));
+        QVERIFY(outside.exists());
+        QCOMPARE(monitor.result(f.id).cleanableBytes, 200);
     }
 
     void changingTheKindDropsTheOldResult()

@@ -72,10 +72,15 @@ void ignoreShiftInShortcuts(QAction *action)
     action->installEventFilter(new ShortcutFilter(action));
 }
 
+QString confirmText(bool deletes)
+{
+    return deletes ? tr("Delete") : tr("Move to %1").arg(trashName());
+}
+
 QPushButton *addConfirmButton(QMessageBox &box, bool deletes)
 {
-    return deletes ? box.addButton(tr("Delete"), QMessageBox::DestructiveRole)
-                   : box.addButton(tr("Move to %1").arg(trashName()), QMessageBox::AcceptRole);
+    return box.addButton(confirmText(deletes),
+                         deletes ? QMessageBox::DestructiveRole : QMessageBox::AcceptRole);
 }
 
 QString doneMessage(const CleanResult &result, const QString &name)

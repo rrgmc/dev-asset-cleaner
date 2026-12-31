@@ -4,6 +4,7 @@
 #include "model/Store.h"
 
 #include <QDir>
+#include <QSet>
 #include <QStorageInfo>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -154,6 +155,20 @@ void Monitor::cleanChosen(const QUuid &id, const QStringList &paths, CleanMethod
     });
 }
 
+void Monitor::cleanItems(const QUuid &id, const QStringList &paths, CleanMethod method)
+{
+    // A set: a Whole folder can hold thousands of items.
+    startClean(id, method,
+               [wanted = QSet<QString>(paths.cbegin(), paths.cend())](const ScanResult &scan) {
+                   QList<ScanItem> items;
+                   for (const ScanItem &item : scan.items) {
+                       if (wanted.contains(item.path))
+                           items.append(item);
+                   }
+                   return items;
+               });
+}
+
 void Monitor::startClean(const QUuid &id, CleanMethod method, const ItemPicker &pick)
 {
     const Folder *f = m_store->folder(id);
@@ -200,31 +215,11 @@ void Monitor::startClean(const QUuid &id, CleanMethod method, const ItemPicker &
     emit summaryChanged();
 }
 
-void Monitor::cleanAll(CleanMethod method)
-{
-    cleanFolders(m_store->folders(), method);
-}
-
 void Monitor::rescanGroups(const QList<QUuid> &groupIds)
 {
     for (const Folder &f : m_store->foldersIn(groupIds))
         rescan(f.id);
     updateVolumes();
-}
-
-void Monitor::cleanGroups(const QList<QUuid> &groupIds, CleanMethod method)
-{
-    cleanFolders(m_store->foldersIn(groupIds), method);
-}
-
-void Monitor::cleanFolders(const QList<Folder> &folders, CleanMethod method)
-{
-    for (const Folder &f : folders) {
-        if (f.kind == Folder::Kind::Watch)
-            continue;
-        if (result(f.id).cleanableBytes > 0 || !result(f.id).valid)
-            clean(f.id, method);
-    }
 }
 
 void Monitor::cancelAll()

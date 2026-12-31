@@ -112,6 +112,7 @@ endif()
 qt_add_library(dac_ui STATIC
     src/ui/AppInfo.h
     src/ui/AppsDialog.h src/ui/AppsDialog.cpp
+    src/ui/CleanAllDialog.h src/ui/CleanAllDialog.cpp
     src/ui/CleanDetailsDialog.h src/ui/CleanDetailsDialog.cpp
     src/ui/DetectDialog.h src/ui/DetectDialog.cpp
     src/ui/CleanableListView.h src/ui/CleanableListView.cpp
