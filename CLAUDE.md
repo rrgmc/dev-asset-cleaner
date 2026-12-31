@@ -81,12 +81,12 @@ work in the main checkout's working tree, which stays on `master`.
   `AppCleaner` (one subclass per app, listed in `AppCleaners::all`: `XcodeCleaner`, for
   derived data, simulators, simulator runtimes, device support files and archives, `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs,
   `AndroidCleaner`, for the Android emulator's snapshots and virtual devices, `DockerCleaner`, for
-  Docker Desktop's build cache, images and containers, and `VsCodeCleaner`, for VS Code's caches,
+  Docker Desktop's build cache, images and containers, `RustupCleaner`, for Rust toolchains, and `VsCodeCleaner`, for VS Code's caches,
   project storage and extension leftovers). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
   `Unused` goes into `ScanResult::items`, so every Clean button deletes it; `Choice` only through
   `Monitor::cleanChosen`; `Kept` never. `AppCleaners::scan` measures the findings and drops links
   and paths outside the root. A finding with a `toolId` is deleted only by the app's own tool
-  (`AppCleaner::removeByTool`, for simulators `Simctl`), for good even when cleaning moves to the
+  (`AppCleaner::removeByTool`, for simulators `Simctl`; `Tool::run` starts the programs), for good even when cleaning moves to the
   trash, so it is `Choice` at most; it may be outside the root. `Simctl` runs CoreSimulator's binary
   directly: `xcrun` and Xcode's `simctl` script can start installations. Tests replace it and never
   touch real simulators. Device support and archives are always `Choice`: nothing records their last use,
@@ -109,6 +109,11 @@ work in the main checkout's working tree, which stays on `master`.
   are inside Docker's disk image, so they have `Finding::isFile` off: `path` is a name, and the cleaner
   gives the size. It never uses the engine's `force` and never deletes a volume. Its root is `~/.docker`,
   because macOS protects `~/Library/Containers`.
+  `RustupCleaner` deletes a toolchain only through `rustup toolchain uninstall`, run with `RUSTUP_HOME` set
+  to the scanned folder, and checks that the toolchain is gone. Never run `rustup --version` or another
+  command that starts `rustc`: it changes the access time that says when a toolchain was last used, and can
+  install one. The cleaner reads only the TOML that rustup writes, and keeps every toolchain when a line
+  that matters is not understood.
   `VsCodeCleaner` keeps everything unless `code.lock` is missing or names a process that `ProcessAlive`
   says is gone. Its extensions are outside its root, so it names their folder in
   `AppCleaner::otherFolders`; keep such folders as narrow as possible. A removed extension is `Unused`
