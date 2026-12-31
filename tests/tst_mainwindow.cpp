@@ -230,12 +230,12 @@ private slots:
         QVERIFY(QFile::exists(derived + QStringLiteral("There") + hash));
         QCOMPARE(FolderDelegate::headline(row), QStringLiteral("Nothing to clean"));
 
-        // With nothing unused, the space to choose takes the first line.
+        // With nothing unused, the space to choose stays in the second line.
         writeFile(unsure + QStringLiteral("/Build/out"), 3000);
         m_monitor->rescan(f.id);
         QTRY_VERIFY(!m_monitor->isBusy());
-        QCOMPARE(FolderDelegate::headline(row), toChoose);
-        QVERIFY(FolderDelegate::secondLine(row).isEmpty());
+        QCOMPARE(FolderDelegate::headline(row), QStringLiteral("Nothing to clean"));
+        QCOMPARE(FolderDelegate::secondLine(row), toChoose);
         QVERIFY(!row.data(FolderModel::CanCleanRole).toBool());
     }
 
