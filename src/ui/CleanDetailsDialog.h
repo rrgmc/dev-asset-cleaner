@@ -6,8 +6,10 @@
 class FindingsView;
 class ItemsView;
 class Monitor;
+class QLabel;
 class QPushButton;
 class QTabWidget;
+class SpinnerWidget;
 class Store;
 class SubfolderModel;
 class SubfolderPanel;
@@ -19,7 +21,8 @@ class SubfolderPanel;
 // Subfolders tab scans the subfolders only once it is first shown. For an App folder the Items tab
 // is a FindingsView, and the Clean button cleans what is checked there. The Clean button asks the owner to clean the whole folder (cleanRequested); it
 // is enabled only while the folder is idle and its last scan has something to clean, and the
-// dialog stays open to show the rescanned result.
+// dialog stays open to show the rescanned result. A line above the buttons says that the folder
+// is being cleaned or scanned, and then what the cleaning did.
 class CleanDetailsDialog : public QDialog
 {
     Q_OBJECT
@@ -38,6 +41,9 @@ public:
     void setConfirmCleaning(bool confirm);
     QTabWidget *tabs() const { return m_tabs; }
     QPushButton *cleanButton() const { return m_cleanButton; }
+    // The line above the buttons, empty while there is nothing to say, and its spinner.
+    QLabel *status() const { return m_status; }
+    SpinnerWidget *spinner() const { return m_spinner; }
     // What an App folder's cleaner found; null for the other kinds.
     FindingsView *findings() const { return m_findings; }
     // Shows `tab`, if the folder has it.
@@ -50,6 +56,7 @@ signals:
 private:
     void updateItems();
     void updateCleanButton();
+    void updateStatus();
 
     Store *m_store;
     Monitor *m_monitor;
@@ -58,6 +65,9 @@ private:
     ItemsView *m_items = nullptr;  // null for a Watch or an App folder
     FindingsView *m_findings = nullptr;  // only for an App folder
     QPushButton *m_cleanButton;
+    SpinnerWidget *m_spinner;
+    QLabel *m_status;
+    QString m_message;  // the last clean's outcome
     QWidget *m_subfolderPage = nullptr;
     SubfolderPanel *m_subfolders = nullptr;
     bool m_confirmCleaning = true;
