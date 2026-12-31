@@ -1,1 +1,0 @@
-- The dialog that shows what cleaning deletes says when a cleaning is running, and then what it did.
