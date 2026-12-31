@@ -6,6 +6,22 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-31
+
+### Added
+
+- **Add > Apps** finds apps on this computer whose data can be cleaned item by item. The first is Xcode, on macOS: derived data of projects that no longer exist is cleaned, and data of projects not used for 30 days is listed for you to choose from.
+- **Add > Apps** also finds the Claude desktop app on macOS. It cleans the web caches of every profile, and lists the Cowork virtual machine of profiles without Cowork sessions for you to choose. A profile that Claude is running with is left alone.
+- The Xcode entry in **Add > Apps** also lists simulators and simulator runtimes not used for 30 days, for you to choose from. Xcode's own tool deletes them for good, and the ones in use are kept. If you added Xcode before, turn the new parts on in its **Edit** dialog.
+
+### Changed
+
+- On macOS a click on the Dock icon and Cmd+Tab go to the desktop that the window is on, as for other apps. The menu bar icon still brings the window to the desktop you are on.
+
+### Fixed
+
+- Cleaning never deletes files on a disk that is mounted inside a folder, such as a connected iPhone or iPad in `~/Library/Developer`, and the sizes no longer count them.
+
 ## [1.9.0] - 2026-12-28
 
 ### Added
