@@ -393,10 +393,10 @@ private slots:
         r.valid = true;
         r.finishedAt = QDateTime::currentDateTime().addSecs(1);
         r.findings = {{m_dir->filePath(QStringLiteral("file")), 1000, Verdict::Choice,
-                       QStringLiteral("File"), QStringLiteral("Why"), {}, {}},
+                       QStringLiteral("File"), QStringLiteral("Why"), {}, {}, {}},
                       {m_dir->filePath(QStringLiteral("tool")), 2000, Verdict::Choice,
                        QStringLiteral("Simulator"), QStringLiteral("Why"),
-                       QStringLiteral("device:made up"), {}}};
+                       QStringLiteral("device:made up"), {}, {}}};
         m_monitor->setResultForDisplay(f.id, r);
         m_window->setConfirmCleaning(true);
 

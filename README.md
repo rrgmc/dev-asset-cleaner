@@ -29,8 +29,8 @@ Download the latest version from the
    - **Watch-only folder** for a folder to keep an eye on and never clean, such as disk images or
      an app's data.
    - A tool cache it found on this computer, such as the npm, Go or Gradle cache.
-   - **Apps** for apps on this computer whose data the app understands, today Claude
-     and Xcode on macOS. It lists the ones it finds and what each could free.
+   - **Apps** for apps on this computer whose data the app understands, today Android
+     emulators, Claude and Xcode on macOS. It lists the ones it finds and what each could free.
    - **Add system folders** for the Recycle Bin or Trash and other system caches that are safe
      to empty.
 2. Each row shows how much space cleaning would free, or how much a watch-only folder uses. Click its **Clean** button.
@@ -85,6 +85,12 @@ because cleaning never deletes the whole folder shown there:
 - **Your choice:** probably not needed, but the app cannot be sure. Double-click the row, check the
   items you want to delete, and click **Clean** there.
 - **Kept:** in use, or not understood. These are never deleted.
+
+**Android emulators** (macOS): the snapshots of your virtual devices are your choice. The emulator saves
+one when it closes, to start faster, and each can take several GB. Without it the next start is
+slower. Installed apps and saved data stay, but open apps and changes not saved yet are lost. A device
+not used for 30 days is your choice as a whole, with its apps and data. What is left of a deleted
+device is unused after 30 days. A running device is kept. The Android SDK is not looked at.
 
 **Claude** (macOS): the desktop app's web caches are unused, in every profile it finds, such as those of
 several accounts. The Cowork virtual machine is kept in a profile with Cowork sessions, and your choice

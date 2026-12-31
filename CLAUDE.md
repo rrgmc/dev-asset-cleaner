@@ -79,7 +79,8 @@ work in the main checkout's working tree, which stays on `master`.
   reads the disks' free space on a thread of its own, one read at a time, as `QStorageInfo`
   can block on a network drive),
   `AppCleaner` (one subclass per app, listed in `AppCleaners::all`: `XcodeCleaner`, for
-  derived data, simulators and simulator runtimes, and `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
+  derived data, simulators and simulator runtimes, `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs,
+  and `AndroidCleaner`, for the Android emulator's snapshots and virtual devices). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
   `Unused` goes into `ScanResult::items`, so every Clean button deletes it; `Choice` only through
   `Monitor::cleanChosen`; `Kept` never. `AppCleaners::scan` measures the findings and drops links
   and paths outside the root. A finding with a `toolId` is deleted only by the app's own tool
@@ -92,7 +93,13 @@ work in the main checkout's working tree, which stays on `master`.
   deleted path from one it cannot check, such as on a disk that is not connected. A new part is off in
   the folders added before it. `ClaudeCleaner` keeps a whole profile unless `FileLock` says that
   nothing holds its `running-app.lock`; it is macOS only until the Windows data folder and lock have
-  been checked. A Cowork VM is never `Unused`: Claude runs other things in it than Cowork sessions,
+  been checked. A Cowork VM is never `Unused`: Claude runs other things in it than Cowork sessions.
+  `AndroidCleaner` keeps a device unless `FileLock` says that nothing holds its
+  `multiinstance.lock`, a file that stays after the emulator stops; it is macOS only for the same
+  reason. A snapshot is never `Unused`: what was only in the device's memory goes with it. A
+  finding may be inside a `Kept` one, whose size then leaves it out, but `scan` drops one inside a
+  finding that can be deleted. `Finding::with` names small files that go once the finding is gone,
+  such as a device's `.ini` file,
   `KnownCaches` (tool caches offered in the Add menu), `SystemFolders` (the OS's trash and
   cache folders that are safe to empty, offered by `SystemFoldersDialog`; keep browser caches
   and broad folders such as `~/Library/Caches` out of it; `blockedReason` tells a trash that

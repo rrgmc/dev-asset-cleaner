@@ -1,0 +1,1 @@
+- **Add > Apps** also finds Android emulators on macOS. It lists the snapshots of your virtual devices, which can take several GB each, and devices not used for 30 days, for you to choose from. What is left of deleted devices is cleaned, and running devices are kept.

@@ -14,7 +14,8 @@ struct ScanItem
 {
     QString path;
     qint64 bytes = 0;
-    QString toolId;  // as in Finding
+    QString toolId;    // as in Finding
+    QStringList with;  // as in Finding
 };
 
 // What an app's cleaner (AppCleaner) says about something the app stores.
@@ -35,6 +36,9 @@ struct Finding
     // When set, only the app's own tool may delete it, by this id (AppCleaner::removeByTool). That
     // is for good, so it is never Unused: the user has to pick it.
     QString toolId;
+    // Small files that are of no use without it, such as its entry in a list. AppCleaners::clean()
+    // removes them once the item itself is gone.
+    QStringList with;
     // What the user should know before looking at the items, such as that the app is running. The
     // findings it concerns share the text, which is shown once, above the list.
     QString notice;
