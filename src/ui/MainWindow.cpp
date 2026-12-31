@@ -2,8 +2,10 @@
 
 #include "AppInfo.h"
 #include "CleanChoice.h"
+#include "AppsDialog.h"
 #include "DetectDialog.h"
 #include "ExcludeDialog.h"
+#include "FindingsView.h"
 #include "FreeSpaceDialog.h"
 #include "SystemFoldersDialog.h"
 #include "FolderDialog.h"
@@ -250,6 +252,8 @@ void MainWindow::createActions()
                                      [this] { addFolder(Folder::Kind::Watch); });
     QAction *system =
         file->addAction(tr("Add &system folders…"), this, &MainWindow::addSystemFolders);
+    if (AppCleaners::anyFor(AppCleaners::currentSystem()))
+        m_addActions << file->addAction(tr("Add &apps…"), this, &MainWindow::addApps);
     QMenu *addKnown = file->addMenu(tr("Add a &tool cache"));
     connect(addKnown, &QMenu::aboutToShow, this, [this, addKnown] {
         addKnown->clear();
@@ -411,6 +415,10 @@ void MainWindow::createActions()
                 ->setToolTip(Folder::kindDescription(Folder::Kind::Watch));
             menu->setToolTipsVisible(true);
             menu->addAction(tr("System folders…"), this, &MainWindow::addSystemFolders);
+            if (AppCleaners::anyFor(AppCleaners::currentSystem())) {
+                menu->addAction(tr("Apps…"), this, &MainWindow::addApps)
+                    ->setToolTip(Folder::kindDescription(Folder::Kind::App));
+            }
             menu->addSeparator();
             fillAddMenu(menu);
         });
@@ -1123,6 +1131,27 @@ void MainWindow::addSystemFolders()
         addFolderPath(f.path, Folder::Kind::Whole, {}, f.name, {}, {}, dialog.subfolders());
 }
 
+void MainWindow::addApps()
+{
+    AppsDialog dialog(m_store, AppsDialog::find(), this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    QUuid added;
+    for (const AppsDialog::App &app : dialog.chosen()) {
+        Folder f;
+        f.groupId = currentGroup();
+        f.kind = Folder::Kind::App;
+        f.name = app.cleaner->name();
+        f.path = app.root;
+        f.app = app.cleaner->id();
+        for (const AppCleaner::Part &part : app.cleaner->parts())
+            f.parts.append(part.id);
+        added = m_store->addFolder(f);
+    }
+    selectFolder(added);
+    m_list->setFocus();
+}
+
 void MainWindow::addFolderPath(const QString &path, Folder::Kind kind, const QStringList &typeIds,
                                const QString &name, const QUuid &groupId,
                                const QStringList &excludes, bool subfolders)
@@ -1166,7 +1195,7 @@ void MainWindow::editFolder(const QUuid &id)
     m_store->updateFolder(after);
     // Monitor itself scans again when the kind changes.
     if (before.path != after.path || before.typeIds != after.typeIds
-        || before.excludes != after.excludes)
+        || before.excludes != after.excludes || before.parts != after.parts)
         m_monitor->rescan(id);
 }
 
@@ -1201,11 +1230,21 @@ void MainWindow::cleanFolder(const QUuid &id, CleanDetailsDialog *from)
         return;
     const ScanResult r = m_monitor->result(id);
     const CleanMethod method = CleanChoice::method(m_store->settings());
+    // The items the user checked in the dialog; null when everything cleanable goes.
+    const FindingsView *chosen = from ? from->findings() : nullptr;
+    const QStringList chosenPaths = chosen ? chosen->checkedPaths() : QStringList();
+    if (chosen && chosenPaths.isEmpty())
+        return;
     if (m_confirmCleaning) {
+        const qint64 bytes = chosen ? chosen->checkedBytes() : r.cleanableBytes;
         const bool deletes = CleanChoice::forFolder(method, f->path) == CleanMethod::Delete;
         const QString path = QDir::toNativeSeparators(f->path);
         const QString what =
-            f->kind == Folder::Kind::Matching
+            chosen ? tr("%n checked item(s)", nullptr, static_cast<int>(chosenPaths.size()))
+            : f->kind == Folder::Kind::App
+                ? tr("%n item(s) that nothing uses any more", nullptr,
+                     static_cast<int>(r.items.size()))
+            : f->kind == Folder::Kind::Matching
                 ? tr("%n folder(s) that its types match", nullptr, static_cast<int>(r.items.size()))
             : f->excludes.isEmpty()
                 ? tr("everything inside %1").arg(path)
@@ -1213,14 +1252,15 @@ void MainWindow::cleanFolder(const QUuid &id, CleanDetailsDialog *from)
                       .arg(path, ExcludeDialog::summary(f->excludes));
         const QString question =
             deletes ? tr("Delete %1, about %2? This cannot be undone.")
-                          .arg(what, Format::bytes(r.cleanableBytes))
+                          .arg(what, Format::bytes(bytes))
                     : tr("Move %1, about %2, to the %3?")
-                          .arg(what, Format::bytes(r.cleanableBytes), CleanChoice::trashName());
+                          .arg(what, Format::bytes(bytes), CleanChoice::trashName());
         QWidget *owner = from ? static_cast<QWidget *>(from) : this;
         QMessageBox box(QMessageBox::Warning, tr("Clean %1").arg(f->name), question,
                         QMessageBox::Cancel, owner);
         // A Whole folder's question already says what goes; its items can be thousands.
         QPushButton *details = f->kind == Folder::Kind::Matching
+                                       || (f->kind == Folder::Kind::App && !chosen)
                                    ? box.addButton(tr("Show items…"), QMessageBox::HelpRole)
                                    : nullptr;
         // A folder that lists its subfolders can also be cleaned one subfolder at a time.
@@ -1247,7 +1287,10 @@ void MainWindow::cleanFolder(const QUuid &id, CleanDetailsDialog *from)
         if (box.clickedButton() != ok)
             return;
     }
-    m_monitor->clean(id, method);
+    if (chosen)
+        m_monitor->cleanChosen(id, chosenPaths, method);
+    else
+        m_monitor->clean(id, method);
 }
 
 void MainWindow::showCleanDetails(const QUuid &id, CleanDetailsDialog::Tab tab)

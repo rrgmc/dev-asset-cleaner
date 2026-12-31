@@ -76,6 +76,9 @@ public:
     // while the folder is busy, for unsafe Whole folders (see Scanner::unsafeWholeReason), and
     // always for Watch folders.
     void clean(const QUuid &id, CleanMethod method);
+    // The same for an App folder, but deletes only these paths, among them any that its cleaner
+    // leaves to the user (Verdict::Choice). A path the new scan keeps or no longer finds stays.
+    void cleanChosen(const QUuid &id, const QStringList &paths, CleanMethod method);
     void cleanAll(CleanMethod method);
     // The same for the folders of these groups only.
     void rescanGroups(const QList<QUuid> &groupIds);
@@ -129,6 +132,9 @@ private:
 
     // The folder's kind changed: forgets its result, stops the work under way and scans again.
     void restart(const QUuid &id, Folder::Kind kind);
+    // Picks what to delete from the scan just before.
+    using ItemPicker = std::function<QList<ScanItem>(const ScanResult &)>;
+    void startClean(const QUuid &id, CleanMethod method, const ItemPicker &pick);
     void cleanFolders(const QList<Folder> &folders, CleanMethod method);
     void syncFolders();
     // Reads the disks again on the worker thread, or once more after the read under way.

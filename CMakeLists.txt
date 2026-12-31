@@ -78,12 +78,14 @@ qt_add_library(dac_core STATIC
     src/model/Group.h
     src/model/Store.h src/model/Store.cpp
     src/model/TestMode.h src/model/TestMode.cpp
+    src/clean/AppCleaner.h src/clean/AppCleaner.cpp
     src/clean/DiskSize.h
     src/clean/KnownCaches.h src/clean/KnownCaches.cpp
     src/clean/Monitor.h src/clean/Monitor.cpp
     src/clean/MountPoints.h src/clean/MountPoints.cpp
     src/clean/Scanner.h src/clean/Scanner.cpp
     src/clean/SystemFolders.h src/clean/SystemFolders_p.h src/clean/SystemFolders.cpp
+    src/clean/XcodeCleaner.h src/clean/XcodeCleaner.cpp
 )
 target_include_directories(dac_core PUBLIC src)
 target_link_libraries(dac_core PUBLIC Qt6::Gui Qt6::Concurrent)
@@ -103,6 +105,7 @@ endif()
 # Widgets, shared by the app and the GUI test.
 qt_add_library(dac_ui STATIC
     src/ui/AppInfo.h
+    src/ui/AppsDialog.h src/ui/AppsDialog.cpp
     src/ui/CleanDetailsDialog.h src/ui/CleanDetailsDialog.cpp
     src/ui/DetectDialog.h src/ui/DetectDialog.cpp
     src/ui/CleanableListView.h src/ui/CleanableListView.cpp
@@ -110,6 +113,7 @@ qt_add_library(dac_ui STATIC
     src/ui/Desktop.h
     src/ui/DialogScreens.h src/ui/DialogScreens.cpp
     src/ui/ExcludeDialog.h src/ui/ExcludeDialog.cpp
+    src/ui/FindingsView.h src/ui/FindingsView.cpp
     src/ui/FolderDelegate.h src/ui/FolderDelegate.cpp
     src/ui/FolderDialog.h src/ui/FolderDialog.cpp
     src/ui/FolderListView.h src/ui/FolderListView.cpp
@@ -217,7 +221,7 @@ endif()
 
 enable_testing()
 
-foreach(test_name tst_store tst_scanner tst_mainwindow tst_testmode tst_updatenotifier
+foreach(test_name tst_store tst_scanner tst_appcleaner tst_mainwindow tst_testmode tst_updatenotifier
         tst_windowplacement tst_dialogscreens tst_monitor)
     qt_add_executable(${test_name} tests/${test_name}.cpp)
     target_link_libraries(${test_name} PRIVATE dac_ui Qt6::Test)

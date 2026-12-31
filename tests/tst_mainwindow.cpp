@@ -4,8 +4,10 @@
 #include "ui/CleanDetailsDialog.h"
 #include "ui/ItemsDialog.h"
 #include "ui/CleanableListView.h"
+#include "ui/AppsDialog.h"
 #include "ui/DetectDialog.h"
 #include "ui/ExcludeDialog.h"
+#include "ui/FindingsView.h"
 #include "ui/FolderDelegate.h"
 #include "ui/FolderDialog.h"
 #include "ui/FolderListView.h"
@@ -120,6 +122,99 @@ private slots:
         m_monitor.reset();
         m_store.reset();
         m_dir.reset();
+    }
+
+    void appFoldersCleanWhatIsChecked()
+    {
+        const QString derived =
+            m_dir->filePath(QStringLiteral("Developer/Xcode/DerivedData/"));
+        const QString hash = QStringLiteral("-abcdefghijklmnopqrstuvwxyzab");
+        const auto addProject = [&](const QString &name, const QByteArray &project) {
+            writeFile(derived + name + hash + QStringLiteral("/Build/out"), 5000);
+            QFile plist(derived + name + hash + QStringLiteral("/info.plist"));
+            QVERIFY(plist.open(QIODevice::WriteOnly));
+            plist.write("<plist><dict><key>WorkspacePath</key><string>" + project
+                        + "</string></dict></plist>");
+        };
+        addProject(QStringLiteral("Gone"), m_dir->filePath(QStringLiteral("nope")).toUtf8());
+        addProject(QStringLiteral("There"), m_dir->path().toUtf8());
+        writeFile(derived + QStringLiteral("Unsure") + hash + QStringLiteral("/Build/out"), 3000);
+
+        const AppCleaner *xcode = AppCleaners::byId(QStringLiteral("xcode"));
+        QVERIFY(xcode);
+        const QString root = m_dir->filePath(QStringLiteral("Developer"));
+        {
+            // The dialog shows what it could free, once scanned.
+            AppsDialog dialog(m_store.get(), {{xcode, root}});
+            QCOMPARE(dialog.chosen().size(), 1);
+            QTreeWidgetItem *item = dialog.findChild<QTreeWidget *>()->topLevelItem(0);
+            QTRY_COMPARE(item->text(2), Format::bytes(3000));
+        }
+
+        Folder f;
+        f.kind = Folder::Kind::App;
+        f.name = xcode->name();
+        f.app = xcode->id();
+        f.parts = {xcode->parts().first().id};
+        f.path = root;
+        f.groupId = m_store->groups().first().id;
+        f.id = m_store->addFolder(f);
+        QTRY_VERIFY(m_monitor->result(f.id).valid && !m_monitor->isBusy());
+        const FolderModel *model = m_window->findChild<FolderModel *>();
+        const QModelIndex row = model->index(model->rowOf(f.id));
+        QVERIFY(row.data(FolderModel::CanCleanRole).toBool());
+        const QString types = row.data(FolderModel::TypesRole).toString();
+        QVERIFY(types.startsWith(xcode->parts().first().name));
+        QVERIFY(types.contains(Format::bytes(3000)));
+
+        // Once added, it cannot be added again.
+        QVERIFY(AppsDialog(m_store.get(), {{xcode, root}}).chosen().isEmpty());
+
+        FolderDialog edit(m_store.get(), f);
+        QCOMPARE(edit.folder(), f);
+        auto *parts = edit.findChild<QListWidget *>();
+        QCOMPARE(parts->count(), xcode->parts().size());
+        parts->item(0)->setCheckState(Qt::Unchecked);
+        QVERIFY(edit.folder().parts.isEmpty());
+        QVERIFY(!edit.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->isEnabled());
+
+        CleanDetailsDialog details(m_store.get(), m_monitor.get(), f.id,
+                                   CleanDetailsDialog::Tab::Items);
+        FindingsView *findings = details.findings();
+        QVERIFY(findings);
+        QVERIFY(!details.hasSubfolders());
+        QCOMPARE(findings->tree()->topLevelItemCount(), 3);
+        const QString gone = derived + QStringLiteral("Gone") + hash;
+        const QString unsure = derived + QStringLiteral("Unsure") + hash;
+        QCOMPARE(findings->checkedPaths(), QStringList{gone});
+        QVERIFY(details.cleanButton()->isEnabled());
+
+        // A section's box checks and unchecks its items.
+        findings->tree()->topLevelItem(0)->setCheckState(0, Qt::Unchecked);
+        QVERIFY(findings->checkedPaths().isEmpty());
+        QVERIFY(!details.cleanButton()->isEnabled());
+        findings->tree()->topLevelItem(1)->child(0)->setCheckState(0, Qt::Checked);
+        QCOMPARE(findings->checkedPaths(), QStringList{unsure});
+        QCOMPARE(findings->checkedBytes(), 3000);
+        QVERIFY(details.cleanButton()->isEnabled());
+
+        // The checks outlive a new scan.
+        m_monitor->rescan(f.id);
+        QTRY_VERIFY(!m_monitor->isBusy());
+        QCOMPARE(findings->checkedPaths(), QStringList{unsure});
+
+        m_monitor->cleanChosen(f.id, findings->checkedPaths(), CleanMethod::Delete);
+        QTRY_VERIFY(!m_monitor->isBusy());
+        QVERIFY(!QFile::exists(unsure));
+        QVERIFY(QFile::exists(gone));
+        QCOMPARE(findings->tree()->topLevelItemCount(), 2);
+        QVERIFY(!details.cleanButton()->isEnabled());
+
+        // The row's Clean button deletes what is unused.
+        emit m_list->cleanRequested(f.id);
+        QTRY_VERIFY(!QFile::exists(gone));
+        QTRY_VERIFY(!m_monitor->isBusy());
+        QVERIFY(QFile::exists(derived + QStringLiteral("There") + hash));
     }
 
     void addedFoldersAreScanned()

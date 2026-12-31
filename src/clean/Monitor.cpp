@@ -1,5 +1,6 @@
 #include "Monitor.h"
 
+#include "AppCleaner.h"
 #include "model/Store.h"
 
 #include <QDir>
@@ -21,6 +22,11 @@ FolderScan folderScan(const Store *store, const Folder &f)
     if (f.kind == Folder::Kind::Watch) {
         return [path = f.path](const CancelCheck &canceled) {
             return Scanner::scanWatched(path, canceled);
+        };
+    }
+    if (f.kind == Folder::Kind::App) {
+        return [app = f.app, path = f.path, parts = f.parts](const CancelCheck &canceled) {
+            return AppCleaners::scan(app, path, parts, canceled);
         };
     }
     if (f.kind == Folder::Kind::Whole) {
@@ -133,6 +139,23 @@ void Monitor::rescanAll()
 
 void Monitor::clean(const QUuid &id, CleanMethod method)
 {
+    startClean(id, method, [](const ScanResult &scan) { return scan.items; });
+}
+
+void Monitor::cleanChosen(const QUuid &id, const QStringList &paths, CleanMethod method)
+{
+    startClean(id, method, [paths](const ScanResult &scan) {
+        QList<ScanItem> items;
+        for (const Finding &f : scan.findings) {
+            if (f.verdict != Verdict::Kept && paths.contains(f.path))
+                items.append(ScanItem{f.path, f.bytes});
+        }
+        return items;
+    });
+}
+
+void Monitor::startClean(const QUuid &id, CleanMethod method, const ItemPicker &pick)
+{
     const Folder *f = m_store->folder(id);
     if (!f)
         return;
@@ -156,13 +179,13 @@ void Monitor::clean(const QUuid &id, CleanMethod method)
     const int generation = ++entry.generation;
     const FolderScan scan = folderScan(m_store, *f);
     const auto cancel = entry.cancel;
-    entry.future = QtConcurrent::run(&m_pool, [this, id, generation, scan, cancel, method] {
+    entry.future = QtConcurrent::run(&m_pool, [this, id, generation, scan, cancel, method, pick] {
         const CancelCheck canceled = [cancel] { return cancel->load(); };
         // Scan again rather than trust an old result: the folder may have changed since.
         const ScanResult before = scan(canceled);
         CleanResult cleanResult;
         if (before.valid && before.error.isEmpty())
-            cleanResult = Scanner::clean(before.items, method, canceled);
+            cleanResult = Scanner::clean(pick(before), method, canceled);
         const ScanResult after = scan(canceled);
         QMetaObject::invokeMethod(this, [this, id, generation, after, cleanResult] {
             finish(id, generation, after, &cleanResult);

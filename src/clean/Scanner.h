@@ -16,12 +16,31 @@ struct ScanItem
     qint64 bytes = 0;
 };
 
+// What an app's cleaner (AppCleaner) says about something the app stores.
+enum class Verdict {
+    Unused,  // nothing uses it any more: cleaning deletes it
+    Choice,  // probably not needed: cleaning deletes it only when the user picks it
+    Kept,    // in use, or not understood: never deleted
+};
+
+// Something an app stores, found by its cleaner.
+struct Finding
+{
+    QString path;
+    qint64 bytes = 0;
+    Verdict verdict = Verdict::Kept;
+    QString name;    // what it is, such as the project it belongs to
+    QString reason;  // why it has its verdict, for the user
+};
+
 struct ScanResult
 {
     bool valid = false;        // false until a scan has finished
     qint64 totalBytes = 0;     // everything below the folder
     qint64 cleanableBytes = 0; // what cleaning would delete
     QList<ScanItem> items;     // largest first
+    // App folders only, largest first: everything found. The Unused ones are also in `items`.
+    QList<Finding> findings;
     QString error;             // the folder is missing or cannot be read
     QString errorHint;         // a longer explanation of the error, when there is one
     QDateTime finishedAt;

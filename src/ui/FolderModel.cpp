@@ -1,6 +1,7 @@
 #include "FolderModel.h"
 
 #include "Format.h"
+#include "clean/AppCleaner.h"
 #include "clean/Monitor.h"
 #include "model/Store.h"
 
@@ -63,6 +64,23 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
     case PathRole:
         return QDir::toNativeSeparators(f->path);
     case TypesRole: {
+        if (f->kind == Folder::Kind::App) {
+            QStringList parts;
+            if (const AppCleaner *cleaner = AppCleaners::byId(f->app)) {
+                for (const AppCleaner::Part &part : cleaner->parts()) {
+                    if (f->parts.contains(part.id))
+                        parts.append(part.name);
+                }
+            }
+            qint64 choice = 0;
+            for (const Finding &finding : result.findings) {
+                if (finding.verdict == Verdict::Choice)
+                    choice += finding.bytes;
+            }
+            const QString names = parts.join(QStringLiteral(", "));
+            return choice > 0 ? tr("%1 · %2 for you to choose").arg(names, Format::bytes(choice))
+                              : names;
+        }
         if (f->kind != Folder::Kind::Matching)
             return Folder::kindName(f->kind);
         QStringList names;

@@ -5,7 +5,7 @@
 
 QList<Folder::Kind> Folder::kinds()
 {
-    return {Kind::Matching, Kind::Whole, Kind::Watch};
+    return {Kind::Matching, Kind::Whole, Kind::Watch, Kind::App};
 }
 
 QString Folder::kindId(Kind kind)
@@ -15,6 +15,8 @@ QString Folder::kindId(Kind kind)
         return QStringLiteral("whole");
     case Kind::Watch:
         return QStringLiteral("watch");
+    case Kind::App:
+        return QStringLiteral("app");
     case Kind::Matching:
         break;
     }
@@ -28,6 +30,8 @@ QString Folder::kindName(Kind kind)
         return QCoreApplication::translate("Folder", "Whole folder");
     case Kind::Watch:
         return QCoreApplication::translate("Folder", "Watch only");
+    case Kind::App:
+        return QCoreApplication::translate("Folder", "App");
     case Kind::Matching:
         break;
     }
@@ -45,6 +49,10 @@ QString Folder::kindDescription(Kind kind)
         return QCoreApplication::translate(
             "Folder", "Never deletes anything. The app only shows how much space the folder takes "
                       "on the disk, and can warn when it grows too large.");
+    case Kind::App:
+        return QCoreApplication::translate(
+            "Folder", "Deletes only what an app no longer needs in its own data, such as the "
+                      "build data of deleted projects.");
     case Kind::Matching:
         break;
     }
@@ -55,7 +63,7 @@ QString Folder::kindDescription(Kind kind)
 
 QJsonObject Folder::toJson() const
 {
-    return QJsonObject{
+    QJsonObject obj{
         {QStringLiteral("id"), id.toString(QUuid::WithoutBraces)},
         {QStringLiteral("name"), name},
         {QStringLiteral("path"), path},
@@ -70,6 +78,11 @@ QJsonObject Folder::toJson() const
         {QStringLiteral("inWarnings"), inWarnings},
         {QStringLiteral("subfolders"), subfolders},
     };
+    if (kind == Kind::App) {
+        obj.insert(QStringLiteral("app"), app);
+        obj.insert(QStringLiteral("parts"), QJsonArray::fromStringList(parts));
+    }
+    return obj;
 }
 
 Folder Folder::fromJson(const QJsonObject &obj)
@@ -100,5 +113,12 @@ Folder Folder::fromJson(const QJsonObject &obj)
     f.subfolders = obj.value(QStringLiteral("subfolders")).toBool(false);
     if (f.kind != Kind::Matching)
         f.typeIds.clear();
+    if (f.kind == Kind::App) {
+        f.app = obj.value(QStringLiteral("app")).toString();
+        for (const QJsonValue &v : obj.value(QStringLiteral("parts")).toArray()) {
+            if (!v.toString().isEmpty())
+                f.parts.append(v.toString());
+        }
+    }
     return f;
 }
