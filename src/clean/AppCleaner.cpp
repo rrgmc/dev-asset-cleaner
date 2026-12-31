@@ -2,6 +2,7 @@
 
 #include "AndroidCleaner.h"
 #include "ClaudeCleaner.h"
+#include "DockerCleaner.h"
 #include "MountPoints.h"
 #include "XcodeCleaner.h"
 
@@ -26,16 +27,18 @@ void leaveOutNested(QList<Finding> &findings)
     QList<Finding> kept;
     for (const Finding &inner : std::as_const(findings)) {
         const auto outer = std::find_if(findings.begin(), findings.end(), [&](const Finding &f) {
-            return inner.path.startsWith(f.path + QLatin1Char('/'));
+            return inner.isFile && f.isFile && inner.path.startsWith(f.path + QLatin1Char('/'));
         });
         if (outer != findings.end() && outer->verdict != Verdict::Kept)
             continue;
         kept.append(inner);
     }
     for (Finding &outer : kept) {
+        if (!outer.isFile)
+            continue;
         qint64 nested = 0;
         for (const Finding &f : std::as_const(kept)) {
-            if (f.path.startsWith(outer.path + QLatin1Char('/')))
+            if (f.isFile && f.path.startsWith(outer.path + QLatin1Char('/')))
                 nested += f.bytes;
         }
         outer.bytes = std::max<qint64>(0, outer.bytes - nested);
@@ -57,8 +60,9 @@ const QList<const AppCleaner *> &all()
 {
     static const AndroidCleaner android;
     static const ClaudeCleaner claude;
+    static const DockerCleaner docker;
     static const XcodeCleaner xcode;
-    static const QList<const AppCleaner *> cleaners{&android, &claude, &xcode};
+    static const QList<const AppCleaner *> cleaners{&android, &claude, &docker, &xcode};
     return cleaners;
 }
 
@@ -128,8 +132,15 @@ ScanResult scan(const AppCleaner &cleaner, const QString &root, const QStringLis
         for (Finding f : cleaner.find(root, parts, canceled)) {
             if (canceled && canceled())
                 break;
-            const bool inside = f.path.startsWith(below);
             const bool byTool = !f.toolId.isEmpty();
+            if (!f.isFile) {
+                if (f.verdict != Verdict::Kept)
+                    f.verdict = byTool ? Verdict::Choice : Verdict::Kept;
+                f.with.clear();
+                result.findings.append(f);
+                continue;
+            }
+            const bool inside = f.path.startsWith(below);
             if (!isPlain(f.path) || (!inside && !byTool))
                 continue;
             if (inside)

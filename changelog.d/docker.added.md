@@ -1,0 +1,1 @@
+- **Add > Apps** also finds Docker Desktop on macOS. It lists the build cache, images that no container uses and containers stopped more than 30 days ago, for you to choose from. Volumes are never deleted. Docker has to run.

@@ -30,7 +30,7 @@ Download the latest version from the
      an app's data.
    - A tool cache it found on this computer, such as the npm, Go or Gradle cache.
    - **Apps** for apps on this computer whose data the app understands, today Android
-     emulators, Claude and Xcode on macOS. It lists the ones it finds and what each could free.
+     emulators, Claude, Docker and Xcode on macOS. It lists the ones it finds and what each could free.
    - **Add system folders** for the Recycle Bin or Trash and other system caches that are safe
      to empty.
 2. Each row shows how much space cleaning would free, or how much a watch-only folder uses. Click its **Clean** button.
@@ -97,6 +97,12 @@ several accounts. The Cowork virtual machine is kept in a profile with Cowork se
 in the others. Claude downloads it again when it needs it. Quit Claude first: everything in the profile
 of a running Claude is kept, and a line above the items names that profile. Conversations, settings and
 Claude Code's history are never listed.
+
+**Docker** (macOS): the build cache, images that no container uses, and containers stopped more than 30
+days ago are your choice. Docker Desktop has to run, because everything is inside its disk image. Docker
+itself deletes the items, so they never go to the trash: a container goes for good with the files written
+in it. You can download or build most images again. An image's size leaves out what it shares with other
+images. Volumes are shown, but never deleted. Only Docker Desktop on this computer is looked at.
 
 **Xcode** (macOS): the derived data of projects that no longer exist is unused. Projects not used for
 30 days, data that does not say which project it is for, and Xcode's shared caches are your choice. A

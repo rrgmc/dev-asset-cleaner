@@ -40,7 +40,8 @@ public:
     virtual bool hasData(const QString &root) const = 0;
     // What the app stores for these parts below `root`, without sizes. A format it does not
     // recognize gives Verdict::Kept, never a guess. A finding may be inside a Kept one, whose size
-    // then leaves it out, but never inside one that can be deleted.
+    // then leaves it out, but never inside one that can be deleted. One that is not a file
+    // (Finding::isFile) needs its size.
     virtual QList<Finding> find(const QString &root, const QStringList &parts,
                                 const CancelCheck &canceled) const = 0;
     // Deletes a finding with a Finding::toolId through the app's own tool, for good. Returns false

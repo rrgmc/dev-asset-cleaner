@@ -80,7 +80,8 @@ work in the main checkout's working tree, which stays on `master`.
   can block on a network drive),
   `AppCleaner` (one subclass per app, listed in `AppCleaners::all`: `XcodeCleaner`, for
   derived data, simulators and simulator runtimes, `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs,
-  and `AndroidCleaner`, for the Android emulator's snapshots and virtual devices). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
+  `AndroidCleaner`, for the Android emulator's snapshots and virtual devices, and `DockerCleaner`, for
+  Docker Desktop's build cache, images and containers). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
   `Unused` goes into `ScanResult::items`, so every Clean button deletes it; `Choice` only through
   `Monitor::cleanChosen`; `Kept` never. `AppCleaners::scan` measures the findings and drops links
   and paths outside the root. A finding with a `toolId` is deleted only by the app's own tool
@@ -99,7 +100,13 @@ work in the main checkout's working tree, which stays on `master`.
   reason. A snapshot is never `Unused`: what was only in the device's memory goes with it. A
   finding may be inside a `Kept` one, whose size then leaves it out, but `scan` drops one inside a
   finding that can be deleted. `Finding::with` names small files that go once the finding is gone,
-  such as a device's `.ini` file,
+  such as a device's `.ini` file.
+  `DockerCleaner` asks Docker Desktop's engine through its socket (`DockerEngine`, HTTP 1.0 with a fixed
+  API version), never through `DOCKER_HOST` or a context, which can name another computer. Its findings
+  are inside Docker's disk image, so they have `Finding::isFile` off: `path` is a name, and the cleaner
+  gives the size. It never uses the engine's `force` and never deletes a volume. Its root is `~/.docker`,
+  because macOS protects `~/Library/Containers`. `docs/next-app-cleaners.md` describes the apps to add
+  next; remove an app's section when its cleaner is built,
   `KnownCaches` (tool caches offered in the Add menu), `SystemFolders` (the OS's trash and
   cache folders that are safe to empty, offered by `SystemFoldersDialog`; keep browser caches
   and broad folders such as `~/Library/Caches` out of it; `blockedReason` tells a trash that
