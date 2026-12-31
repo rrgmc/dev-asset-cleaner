@@ -2,6 +2,7 @@
 #include "clean/AppCleaner.h"
 #include "clean/ClaudeCleaner.h"
 #include "clean/DockerCleaner.h"
+#include "clean/GradleCleaner.h"
 #include "clean/Monitor.h"
 #include "clean/NvmCleaner.h"
 #include "clean/ProcessAlive.h"
@@ -47,6 +48,7 @@ const QStringList Simulators{QStringLiteral("simulators"), QStringLiteral("simul
 const QStringList Emulators{QStringLiteral("snapshots"), QStringLiteral("devices")};
 const QStringList VsCodeParts{QStringLiteral("caches"), QStringLiteral("project-storage"),
                               QStringLiteral("extensions")};
+const QStringList GradleParts{QStringLiteral("jdks"), QStringLiteral("versions")};
 const QStringList Toolchains{QStringLiteral("toolchains")};
 const QString Runtime = QStringLiteral("com.apple.CoreSimulator.SimRuntime.");
 
@@ -1061,6 +1063,90 @@ private slots:
             QVERIFY2(QFile::exists(path(kept)), kept);
     }
 
+    void gradleDataIsSorted()
+    {
+        addGradle();
+        const GradleCleaner cleaner([](const QString &) { return FileLock::State::Free; });
+        QVERIFY(cleaner.hasData(path("gradle")));
+        QVERIFY(!cleaner.hasData(path("src")));
+        const ScanResult r = AppCleaners::scan(cleaner, path("gradle"), GradleParts);
+        const QHash<QString, Verdict> expected{
+            {"JDK: adoptium-17-aarch64-os_x.2", Verdict::Choice},
+            {"JDK: adoptium-21-aarch64-os_x.2", Verdict::Kept},  // java ran not long ago
+            {"JDK: azul-17-linux", Verdict::Choice},             // no folder around it
+            {"JDK: unfinished", Verdict::Kept},
+            {"JDK: empty", Verdict::Kept},
+            {"Archive: OpenJDK17.tar.gz", Verdict::Unused},
+            {"Archive: OpenJDK21.zip", Verdict::Kept},   // Gradle may still unpack it
+            {"Archive: OpenJDK22.zip", Verdict::Kept},   // the lock is new
+            {"Gradle 8.12", Verdict::Choice},
+            {"Gradle 8.12 with source code", Verdict::Choice},
+            {"Gradle 9.0-rc-1", Verdict::Choice},        // without caches
+            {"Gradle 9.6.0", Verdict::Kept},             // its caches were used
+            {"Gradle 9.7.0", Verdict::Kept},             // downloaded not long ago
+            {"company-gradle", Verdict::Kept},
+            {"Caches of Gradle 8.12", Verdict::Choice},
+            {"Caches of Gradle 8.5", Verdict::Kept},     // a daemon started
+            {"Caches of Gradle 9.6.0", Verdict::Kept},
+        };
+        QCOMPARE(verdicts(r.findings), expected);
+        for (const Finding &f : r.findings)
+            QVERIFY2(!f.reason.isEmpty(), qPrintable(f.name));
+        // Only the archive goes without the user's choice.
+        QCOMPARE(r.items.size(), 1);
+        QCOMPARE(r.items.first().path, path("gradle/jdks/OpenJDK17.tar.gz"));
+        // It is a file, not a folder, and has a size, too.
+        QVERIFY(r.cleanableBytes >= 100000);
+
+        QCOMPARE(cleaner.find(path("gradle"), {"jdks"}, {}).size(), 8);
+        QCOMPARE(cleaner.find(path("gradle"), {"versions"}, {}).size(), 9);
+        QVERIFY(cleaner.find(path("gradle"), {}, {}).isEmpty());
+    }
+
+    void aRunningGradleKeepsItsVersion()
+    {
+        addGradle();
+        for (FileLock::State state : {FileLock::State::Held, FileLock::State::Unknown}) {
+            const GradleCleaner cleaner([state](const QString &) { return state; });
+            for (const Finding &f : cleaner.find(path("gradle"), GradleParts, {})) {
+                // The JDKs and this version have no lock file, so nothing holds it.
+                const bool noLock = f.name.startsWith("JDK: ") || f.name == "Gradle 9.0-rc-1";
+                QVERIFY2(noLock || f.verdict == Verdict::Kept, qPrintable(f.name));
+                if (f.name.endsWith("Gradle 8.12"))
+                    QCOMPARE(f.reason == "This version is running.", state == FileLock::State::Held);
+            }
+        }
+        // Another version that runs changes nothing.
+        const GradleCleaner other([](const QString &lock) {
+            return lock.contains("9.6.0") ? FileLock::State::Held : FileLock::State::Free;
+        });
+        QCOMPARE(verdicts(other.find(path("gradle"), GradleParts, {})).value("Caches of Gradle 8.12"),
+                 Verdict::Choice);
+    }
+
+    void gradleDataGoesWithItsLocks()
+    {
+        addGradle();
+        const GradleCleaner cleaner([](const QString &) { return FileLock::State::Free; });
+        const ScanResult r = AppCleaners::scan(cleaner, path("gradle"), GradleParts);
+        QList<ScanItem> items;
+        for (const Finding &f : r.findings) {
+            if (f.verdict != Verdict::Kept)
+                items.append(ScanItem{f.path, f.bytes, f.toolId, f.with});
+        }
+        QVERIFY(AppCleaners::clean(cleaner, items, CleanMethod::Delete).failures.isEmpty());
+        for (const char *gone :
+             {"jdks/OpenJDK17.tar.gz", "jdks/OpenJDK17.tar.gz.lock", "jdks/adoptium-17-aarch64-os_x.2",
+              "jdks/adoptium-17-aarch64-os_x.2.reserved.lock", "wrapper/dists/gradle-8.12-bin",
+              "caches/8.12"})
+            QVERIFY2(!QFile::exists(path("gradle/") + gone), gone);
+        for (const char *kept :
+             {"jdks/OpenJDK21.zip", "jdks/adoptium-21-aarch64-os_x.2",
+              "jdks/adoptium-21-aarch64-os_x.2.reserved.lock", "wrapper/dists/gradle-9.6.0-bin",
+              "caches/9.6.0", "caches/modules-2/modules-2.lock", "gradle.properties"})
+            QVERIFY2(QFile::exists(path("gradle/") + kept), kept);
+    }
+
     void vsCodeDataIsSorted()
     {
         addVsCode();
@@ -1447,6 +1533,68 @@ private:
                 kept.append(f.name);
         }
         return kept.size() == found.size() ? QStringLiteral("?") : QString();
+    }
+
+    // A file and its folder, last changed so many days ago.
+    void addOldFile(const QString &file, int age)
+    {
+        writeFile(file, "x");
+        setAge(file, age);
+        setAge(QFileInfo(file).path(), age);
+    }
+
+    // A JDK as Gradle unpacks it, with its java program at `program`, last run so many days ago.
+    void addJdk(const QString &name, const QString &program, int age)
+    {
+        const QString folder = path("gradle/jdks/") + name;
+        writeFile(folder + "/provisioned.ok", {});
+        writeFile(folder + program, "x");
+        QFile f(folder + program);
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        const QDateTime now = QDateTime::currentDateTime();
+        QVERIFY(f.setFileTime(now.addDays(-400), QFileDevice::FileModificationTime));
+        QVERIFY(f.setFileTime(now.addDays(-age), QFileDevice::FileAccessTime));
+        f.close();
+        writeFile(folder + ".reserved.lock", "x");
+        setAge(folder, 400);
+    }
+
+    void addGradle()
+    {
+        addJdk("adoptium-17-aarch64-os_x.2", "/jdk-17/Contents/Home/bin/java", 90);
+        addJdk("adoptium-21-aarch64-os_x.2", "/jdk-21/Contents/Home/bin/java", 3);
+        addJdk("azul-17-linux", "/bin/java", 90);
+        const QString jdks = path("gradle/jdks/");
+        addOldFile(jdks + "unfinished/jdk-17/bin/java", 90);
+        addOldFile(jdks + "empty/provisioned.ok", 90);
+        for (const auto &[name, age, lockAge] :
+             {std::tuple{"OpenJDK17.tar.gz", 90, 90}, std::tuple{"OpenJDK21.zip", 3, 3},
+              std::tuple{"OpenJDK22.zip", 90, 3}}) {
+            writeFile(jdks + name, QByteArray(100000, 'x'));
+            setAge(jdks + name, age);
+            writeFile(jdks + name + ".lock", "x");
+            setAge(jdks + name + ".lock", lockAge);
+        }
+
+        for (const auto &[name, age] :
+             {std::pair{"gradle-8.12-bin", 90}, std::pair{"gradle-8.12-all", 90},
+              std::pair{"gradle-9.0-rc-1-bin", 90}, std::pair{"gradle-9.6.0-bin", 90},
+              std::pair{"gradle-9.7.0-bin", 3}, std::pair{"company-gradle", 90}}) {
+            const QString folder = path("gradle/wrapper/dists/") + name;
+            writeFile(folder + "/0123456789abcdef/gradle.zip.ok", {});
+            setAge(folder, age);
+        }
+        for (const auto &[version, age] :
+             {std::pair{"8.12", 90}, std::pair{"8.5", 90}, std::pair{"9.6.0", 3}}) {
+            const QString folder = path("gradle/caches/") + version;
+            addOldFile(folder + "/fileHashes/fileHashes.lock", age);
+            setAge(folder, 90);
+        }
+        addOldFile(path("gradle/daemon/8.5/registry.bin.lock"), 3);
+        // What every version shares, and the user's settings.
+        addOldFile(path("gradle/caches/modules-2/modules-2.lock"), 90);
+        addOldFile(path("gradle/caches/jars-9/jars-9.lock"), 90);
+        writeFile(path("gradle/gradle.properties"), "x");
     }
 
     static QString toolchain(const QString &channel) { return channel + "-aarch64-apple-darwin"; }

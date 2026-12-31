@@ -31,7 +31,7 @@ Download the latest version from the
    - A tool cache it found on this computer, such as the npm, Go, uv or Gradle cache, or the browsers
      that Playwright and Puppeteer downloaded.
    - **Apps** for apps on this computer whose data the app understands, today Android
-     emulators, Claude, Docker, Node.js versions, Rust toolchains, VS Code and Xcode on macOS. It lists the ones it finds and what each could free.
+     emulators, Claude, Docker, Gradle, Node.js versions, Rust toolchains, VS Code and Xcode on macOS. It lists the ones it finds and what each could free.
    - **Add system folders** for the Recycle Bin or Trash and other system caches that are safe
      to empty.
 2. Each row shows how much space cleaning would free, or how much a watch-only folder uses. Click its **Clean** button.
@@ -109,6 +109,13 @@ days ago are your choice. Docker Desktop has to run, because everything is insid
 itself deletes the items, so they never go to the trash: a container goes for good with the files written
 in it. You can download or build most images again. An image's size leaves out what it shares with other
 images. Volumes are shown, but never deleted. Only Docker Desktop on this computer is looked at.
+
+**Gradle** (macOS): the archive of a JDK (a Java version) that Gradle downloaded is unused after 30 days,
+because Gradle needs it only to install the JDK. JDKs and Gradle versions not used for 30 days are your
+choice, the caches of each version, too. Gradle downloads or makes them again when a project needs them.
+A version that is running is kept. What the versions share, such as the dependencies of your projects,
+is not looked at: to empty that, add the Gradle cache as a tool cache. Only Gradle's usual folder,
+`~/.gradle`, is read.
 
 **Node.js versions** (macOS): what nvm downloaded for versions that are installed already is unused.
 Versions that were not used for 30 days are your choice, about 200 MB each. The programs you installed for
