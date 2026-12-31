@@ -6,6 +6,21 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-31
+
+### Added
+
+- **Add a tool cache** also offers the uv cache and the browsers that Playwright and Puppeteer downloaded. The app says what to know about each when you add it and before you clean it: you have to download the browsers again yourself, and uv must not be running.
+- **Add > Apps** also finds Node.js versions on macOS. It cleans what nvm downloaded for versions that are installed already, and lists the versions that were not used for 30 days, about 200 MB each, for you to choose from.
+- **Add > Apps** also finds Rust toolchains on macOS. It lists the Rust versions that rustup installed and that were not used for 30 days, 1 to 2 GB each, for you to choose from. rustup deletes them for good and can download them again.
+- **Add > Apps** also finds VS Code on macOS. Its caches and what is left of removed extensions are cleaned. What it stored for projects that no longer exist is listed for you to choose from. Everything is kept while VS Code runs.
+- Xcode in **Add > Apps** also lists device support files, which can take several GB for each system version of your devices, and archives, for you to choose from. If you added Xcode before, turn on the two new parts in its settings.
+
+### Changed
+
+- **Clean everything** and **Clean the selected groups** start with nothing checked, so only what you check goes.
+- The row of an app such as Xcode shows on its right how much space you can choose to clean.
+
 ## [1.11.0] - 2026-12-31
 
 ### Added

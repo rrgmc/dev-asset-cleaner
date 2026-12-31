@@ -1,1 +1,0 @@
-- **Add a tool cache** also offers the uv cache and the browsers that Playwright and Puppeteer downloaded. The app says what to know about each when you add it and before you clean it: you have to download the browsers again yourself, and uv must not be running.
