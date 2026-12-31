@@ -20,12 +20,12 @@ class Store;
 
 // Lists everything that cleaning the folders of some groups would delete, for the user to choose
 // from: each folder with its items, under their groups when there are several. Every row has a check
-// box, and everything starts checked. Watch folders, and an app's Verdict::Choice items, are not in
+// box, and nothing starts checked. Watch folders, and an app's Verdict::Choice items, are not in
 // it: they are never part of cleaning several folders.
 //
 // The list follows the monitor's scans while the dialog is open and keeps the user's checks. An item
-// that a scan adds is checked unless its folder, its group or the whole list is unchecked. Cleaning
-// can start only while no folder with something checked is busy, because Monitor refuses those.
+// that a scan adds is checked only when its folder, its group or the whole list was. Checking an item
+// also checks what the list has inside it, when one folder is inside another. Cleaning can start only while no folder with something checked is busy, because Monitor refuses those.
 //
 // The dialog cleans nothing itself: once accepted, chosen() says what to clean.
 class CleanAllDialog : public QDialog
@@ -58,6 +58,8 @@ private:
     void fill();
     void setAllChecked(bool checked);
     void updateControls();
+    // Checks the items inside those that were just checked.
+    void checkInside();
     bool isBusy(const QUuid &folderId) const;
 
     Store *m_store;
@@ -76,6 +78,7 @@ private:
     QTimer m_update;
     QHash<QUuid, QTreeWidgetItem *> m_nodes;  // the rows of the groups and the folders
     QHash<QUuid, ScanResult> m_shown;         // by folder: the scans in the list
-    QHash<QUuid, QSet<QString>> m_unchecked;  // by folder: the paths the user leaves out
+    QHash<QUuid, QSet<QString>> m_checked;    // by folder: the paths the user picked
+    QSet<QString> m_justChecked;              // paths for checkInside()
     bool m_filling = false;
 };

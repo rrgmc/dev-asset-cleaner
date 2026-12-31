@@ -30,6 +30,7 @@ public:
         OutOfWarningsRole, // bool: the folder does not count in the warnings (Folder::inWarnings)
         WatchedBytesRole, // qint64: the size of a Watch folder; invalid for the other kinds
         AppRole,          // bool: an app's data (Folder::Kind::App), not a folder to clean
+        ChoiceBytesRole,  // qint64: what an app's cleaner leaves to the user (Verdict::Choice)
     };
 
     FolderModel(Store *store, Monitor *monitor, QObject *parent = nullptr);

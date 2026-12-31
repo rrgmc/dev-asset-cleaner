@@ -43,6 +43,27 @@ QString FolderDelegate::outOfWarningsLabel()
     return tr("not in warnings");
 }
 
+QString FolderDelegate::headline(const QModelIndex &index)
+{
+    if (!index.data(FolderModel::ScannedRole).toBool())
+        return {};
+    if (const QVariant watched = index.data(FolderModel::WatchedBytesRole); watched.isValid())
+        return tr("%1 used").arg(Format::bytes(watched.toLongLong()));
+    if (const qint64 cleanable = index.data(FolderModel::CleanableRole).toLongLong(); cleanable > 0)
+        return tr("%1 to clean").arg(Format::bytes(cleanable));
+    const qint64 choice = index.data(FolderModel::ChoiceBytesRole).toLongLong();
+    return choice > 0 ? tr("%1 to choose").arg(Format::bytes(choice)) : tr("Nothing to clean");
+}
+
+QString FolderDelegate::secondLine(const QModelIndex &index)
+{
+    const QString status = index.data(FolderModel::StatusRole).toString();
+    const qint64 choice = index.data(FolderModel::ChoiceBytesRole).toLongLong();
+    if (!status.isEmpty() || choice <= 0 || index.data(FolderModel::CleanableRole).toLongLong() <= 0)
+        return status;
+    return tr("%1 to choose").arg(Format::bytes(choice));
+}
+
 QRect FolderDelegate::buttonRect(const QRect &rect, const QFontMetrics &fm)
 {
     const int width = fm.horizontalAdvance(buttonLabel()) + 2 * ButtonHPadding;
@@ -157,28 +178,18 @@ void FolderDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
                       fm.elidedText(index.data(FolderModel::PathRole).toString(), Qt::ElideMiddle,
                                     textWidth));
 
-    // Size column: what cleaning frees, or the size of a folder that is only watched, then the
-    // folder's state.
-    const bool scanned = index.data(FolderModel::ScannedRole).toBool();
+    // Size column.
     const bool warning = index.data(FolderModel::WarningRole).toBool();
-    const qint64 cleanable = index.data(FolderModel::CleanableRole).toLongLong();
-    const QVariant watchedBytes = index.data(FolderModel::WatchedBytesRole);
-    const bool watched = watchedBytes.isValid();
-    QString headline;
-    if (scanned && watched)
-        headline = tr("%1 used").arg(Format::bytes(watchedBytes.toLongLong()));
-    else if (scanned)
-        headline = cleanable > 0 ? tr("%1 to clean").arg(Format::bytes(cleanable))
-                                 : tr("Nothing to clean");
+    const bool watched = index.data(FolderModel::WatchedBytesRole).isValid();
     painter->setFont(boldFont);
     painter->setPen(warning ? WarningColor : textColor);
     painter->drawText(QRect(sizeLeft, line1, sizeWidth, boldFm.height()),
                       Qt::AlignRight | Qt::AlignVCenter,
-                      boldFm.elidedText(headline, Qt::ElideRight, sizeWidth));
+                      boldFm.elidedText(headline(index), Qt::ElideRight, sizeWidth));
     painter->setFont(opt.font);
-    painter->setPen(warning ? WarningColor : dim);
-    const QString status = fm.elidedText(index.data(FolderModel::StatusRole).toString(),
-                                         Qt::ElideRight, sizeWidth);
+    const bool hasState = !index.data(FolderModel::StatusRole).toString().isEmpty();
+    painter->setPen(warning ? WarningColor : hasState ? dim : textColor);
+    const QString status = fm.elidedText(secondLine(index), Qt::ElideRight, sizeWidth);
     painter->drawText(QRect(sizeLeft, line2, sizeWidth, fm.height()),
                       Qt::AlignRight | Qt::AlignVCenter, status);
     // A spinner left of "Scanning…" or "Cleaning…".

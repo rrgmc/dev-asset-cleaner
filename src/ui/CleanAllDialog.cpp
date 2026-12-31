@@ -18,6 +18,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 constexpr int IdRole = Qt::UserRole + 1;    // the folder of an item, or a row's own folder or group
@@ -62,7 +63,7 @@ CleanAllDialog::CleanAllDialog(Store *store, Monitor *monitor, const QList<QUuid
 {
     resize(860, 560);
 
-    auto *intro = new QLabel(tr("Choose what to clean. What you uncheck stays."), this);
+    auto *intro = new QLabel(tr("Check what to clean. Everything else stays."), this);
     intro->setWordWrap(true);
 
     m_tree->setHeaderLabels({tr("Item"), tr("Size"), tr("Details")});
@@ -80,16 +81,22 @@ CleanAllDialog::CleanAllDialog(Store *store, Monitor *monitor, const QList<QUuid
         // The box of a group or a folder follows its items.
         if (m_filling || column != NameColumn || path.isEmpty())
             return;
-        QSet<QString> &unchecked = m_unchecked[row->data(NameColumn, IdRole).toUuid()];
-        if (row->checkState(NameColumn) == Qt::Checked)
-            unchecked.remove(path);
-        else
-            unchecked.insert(path);
+        QSet<QString> &checked = m_checked[row->data(NameColumn, IdRole).toUuid()];
+        if (row->checkState(NameColumn) == Qt::Checked) {
+            checked.insert(path);
+            m_justChecked.insert(path);
+        } else {
+            checked.remove(path);
+            m_justChecked.remove(path);
+        }
         m_update.start();
     });
     m_update.setSingleShot(true);
     m_update.setInterval(0);
-    connect(&m_update, &QTimer::timeout, this, &CleanAllDialog::updateControls);
+    connect(&m_update, &QTimer::timeout, this, [this] {
+        checkInside();
+        updateControls();
+    });
 
     m_selectAll->setAutoDefault(false);
     m_selectNone->setAutoDefault(false);
@@ -147,12 +154,14 @@ bool CleanAllDialog::isBusy(const QUuid &folderId) const
 void CleanAllDialog::fill()
 {
     // What the list looks like now, to keep it so.
-    const bool allOff = m_tree->topLevelItemCount() > 0 && chosen().isEmpty();
+    bool allOn = m_tree->topLevelItemCount() > 0;
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
+        allOn = allOn && m_tree->topLevelItem(i)->checkState(NameColumn) == Qt::Checked;
     QHash<QUuid, bool> open;
-    QHash<QUuid, bool> off;
+    QHash<QUuid, bool> on;
     for (auto it = m_nodes.cbegin(); it != m_nodes.cend(); ++it) {
         open.insert(it.key(), it.value()->isExpanded());
-        off.insert(it.key(), it.value()->checkState(NameColumn) == Qt::Unchecked);
+        on.insert(it.key(), it.value()->checkState(NameColumn) == Qt::Checked);
     }
     const int scroll = m_tree->verticalScrollBar()->value();
     const QTreeWidgetItem *current = m_tree->currentItem();
@@ -178,8 +187,8 @@ void CleanAllDialog::fill()
             m_shown.insert(f.id, r);
             if (f.kind == Folder::Kind::Watch || r.cleanableBytes <= 0)
                 continue;
-            const bool newOff = off.value(f.id, off.value(groupId, allOff));
-            QSet<QString> &unchecked = m_unchecked[f.id];
+            const bool newOn = on.value(f.id, on.value(groupId, allOn));
+            QSet<QString> &checked = m_checked[f.id];
 
             QHash<QString, const Finding *> findings;  // an App folder's names and reasons
             for (const Finding &finding : r.findings)
@@ -207,10 +216,10 @@ void CleanAllDialog::fill()
                 }
                 row->setData(NameColumn, IdRole, f.id);
                 row->setData(NameColumn, PathRole, item.path);
-                if (newOff)
-                    unchecked.insert(item.path);
-                row->setCheckState(NameColumn, unchecked.contains(item.path) ? Qt::Unchecked
-                                                                             : Qt::Checked);
+                if (newOn)
+                    checked.insert(item.path);
+                row->setCheckState(NameColumn, checked.contains(item.path) ? Qt::Checked
+                                                                           : Qt::Unchecked);
                 if (f.id == currentId && item.path == currentPath)
                     newCurrent = row;
                 rows.append(row);
@@ -265,11 +274,9 @@ QList<CleanAllDialog::Choice> CleanAllDialog::chosen() const
     // path then come right after it.
     QStringList kept;
     for (auto it = m_nodes.cbegin(); it != m_nodes.cend(); ++it) {
-        const QSet<QString> unchecked = m_unchecked.value(it.key());
-        if (unchecked.isEmpty())
-            continue;
+        const QSet<QString> checked = m_checked.value(it.key());
         for (const ScanItem &item : m_shown.value(it.key()).items) {
-            if (unchecked.contains(item.path))
+            if (!checked.contains(item.path))
                 kept.append(item.path + QLatin1Char('/'));
         }
     }
@@ -284,11 +291,11 @@ QList<CleanAllDialog::Choice> CleanAllDialog::chosen() const
     for (const Folder &f : m_store->foldersIn(m_groupIds)) {
         if (!m_nodes.contains(f.id))
             continue;
-        const QSet<QString> unchecked = m_unchecked.value(f.id);
+        const QSet<QString> checked = m_checked.value(f.id);
         Choice choice;
         choice.folderId = f.id;
         for (const ScanItem &item : m_shown.value(f.id).items) {
-            if (unchecked.contains(item.path) || holdsKept(item.path))
+            if (!checked.contains(item.path) || holdsKept(item.path))
                 continue;
             choice.paths.append(item.path);
             choice.bytes += item.bytes;
@@ -297,6 +304,30 @@ QList<CleanAllDialog::Choice> CleanAllDialog::chosen() const
             choices.append(choice);
     }
     return choices;
+}
+
+void CleanAllDialog::checkInside()
+{
+    // Checking a row below adds to the set again, for the next run.
+    const QSet<QString> outer = std::exchange(m_justChecked, {});
+    if (outer.isEmpty())
+        return;
+    const auto isInside = [&outer](const QString &path) {
+        for (qsizetype slash = path.lastIndexOf(QLatin1Char('/')); slash > 0;
+             slash = path.lastIndexOf(QLatin1Char('/'), slash - 1)) {
+            if (outer.contains(path.left(slash)))
+                return true;
+        }
+        return false;
+    };
+    for (const QTreeWidgetItem *folderRow : std::as_const(m_nodes)) {
+        for (int i = 0; i < folderRow->childCount(); ++i) {
+            QTreeWidgetItem *row = folderRow->child(i);
+            const QString path = row->data(NameColumn, PathRole).toString();
+            if (!path.isEmpty() && row->checkState(NameColumn) != Qt::Checked && isInside(path))
+                row->setCheckState(NameColumn, Qt::Checked);
+        }
+    }
 }
 
 void CleanAllDialog::updateControls()

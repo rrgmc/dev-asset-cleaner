@@ -13,14 +13,13 @@ was checked on Windows or Linux: paths for them come from documentation.
 
 | Order | App | Why | Work |
 |---|---|---|---|
-| 1 | [VS Code](#vs-code) | Never deletes its data for project folders that are gone | New cleaner, new process check |
-| 2 | [Xcode, two more parts](#xcode-two-more-parts) | Device support files take several GB for each system version | Two parts in `XcodeCleaner` |
-| 3 | [Rust toolchains](#rust-toolchains) | 1 to 2 GB for each toolchain, never deleted by rustup | New cleaner that runs `rustup` |
-| 4 | [Node.js versions (nvm)](#nodejs-versions-nvm) | About 200 MB for each version, never deleted by nvm | New cleaner |
-| 5 | [Known caches](#known-caches) | Playwright, Puppeteer and uv | Three entries in `KnownCaches` |
-| 6 | [Claude Code](#claude-code) | Cleans up after itself, except for sessions of the desktop app | New cleaner, small gain |
-| 7 | [Gradle](#gradle) | Cleans up after itself after 30 days | Probably not worth a cleaner |
-| 8 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
+| 1 | [Xcode, two more parts](#xcode-two-more-parts) | Device support files take several GB for each system version | Two parts in `XcodeCleaner` |
+| 2 | [Rust toolchains](#rust-toolchains) | 1 to 2 GB for each toolchain, never deleted by rustup | New cleaner that runs `rustup` |
+| 3 | [Node.js versions (nvm)](#nodejs-versions-nvm) | About 200 MB for each version, never deleted by nvm | New cleaner |
+| 4 | [Known caches](#known-caches) | Playwright, Puppeteer and uv | Three entries in `KnownCaches` |
+| 5 | [Claude Code](#claude-code) | Cleans up after itself, except for sessions of the desktop app | New cleaner, small gain |
+| 6 | [Gradle](#gradle) | Cleans up after itself after 30 days | Probably not worth a cleaner |
+| 7 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
 
 ## Rules for every cleaner
 
@@ -33,7 +32,8 @@ These come from `AppCleaner.h`, `AppCleaner.cpp` and the existing cleaners.
   most, because it goes for good. `removeByTool` must check the id again before it runs the tool.
 - An item that is not a file, such as an image inside Docker's disk image, has `Finding::isFile` off.
   The cleaner gives its size, and `path` is a name for the user.
-- `AppCleaners::scan` drops links and paths outside `root()`, except for items with a `toolId`.
+- `AppCleaners::scan` drops links and paths outside `root()` and `otherFolders()`, except for items
+  with a `toolId`.
 - "Not used for a while" means more than 30 days (`RecentDays`), as in the other cleaners.
 - `root()` returns an empty string on a system until the paths and the running check were tried
   there. The sorting must still build and be tested on every system.
@@ -44,85 +44,6 @@ These come from `AppCleaner.h`, `AppCleaner.cpp` and the existing cleaners.
 - With each cleaner: add it to `AppCleaners::all`, to `CMakeLists.txt`, to `tst_appcleaner`, to the
   README (both places that name the apps), to `site/index.html` and to `CLAUDE.md`, and add a
   changelog fragment.
-
-## VS Code
-
-Suggested id `vscode`.
-
-### Folders
-
-VS Code has two folders. `root()` can return only one, so use the home folder as the root and join
-the paths below it, or make the extensions part a second step.
-
-| What | macOS | Windows | Linux |
-|---|---|---|---|
-| User data | `~/Library/Application Support/Code` | `%APPDATA%\Code` | `$XDG_CONFIG_HOME/Code` or `~/.config/Code` |
-| Extensions | `~/.vscode/extensions` | `%USERPROFILE%\.vscode\extensions` | `~/.vscode/extensions` |
-
-`VSCODE_APPDATA`, `VSCODE_PORTABLE`, `VSCODE_EXTENSIONS` and the `--user-data-dir` option move them.
-An app started from the Dock does not see variables set in a shell, so ignore them.
-
-Other editors use the same code with other folder names. The extensions folder is `dataFolderName`
-in the app's `Contents/Resources/app/product.json`. VS Code Insiders, VSCodium, Cursor and
-Antigravity are candidates. **Not checked:** their folder names, and whether they keep this layout.
-
-### Is it running?
-
-VS Code writes its process id as plain text to `code.lock` in the user data folder when it starts,
-and deletes the file when it quits. After a crash the file stays with an old process id.
-
-- No `code.lock`: not running.
-- `code.lock` with the id of a running process: running. Keep everything and set `Finding::notice`.
-- `code.lock` with the id of no process: not running.
-- A file that cannot be read or holds no number: keep everything.
-
-This needs a small helper in files of its own, such as `ProcessAlive_unix.cpp` (`kill(pid, 0)`, where
-`EPERM` also means that it runs) and `ProcessAlive_win.cpp` (`OpenProcess`). `FileLock` does not fit,
-because VS Code takes no lock on the file.
-
-### Parts
-
-| Part id | Item | Verdict |
-|---|---|---|
-| `web-caches` | In the user data folder: `Cache`, `Code Cache`, `GPUCache`, `DawnCache`, `DawnGraphiteCache`, `DawnWebGPUCache`, `Shared Dictionary` | Unused when not running |
-| `web-caches` | `CachedData`: compiled code, one folder for each VS Code version | Unused when not running |
-| `web-caches` | `CachedExtensionVSIXs`: extension downloads that were already installed | Unused when not running |
-| `workspaces` | `User/workspaceStorage/<32 hex digits>` whose project folder is gone | Choice |
-| `extensions` | `.<uuid>` folders in the extensions folder: installations that never finished | Unused when not running and older than 30 days |
-| `extensions` | Folders whose name ends in `.vsctmp`: extensions being deleted | Unused when not running |
-| `extensions` | Folders that `.obsolete` names and `extensions.json` does not | Unused when not running |
-
-`ClaudeCleaner` already has the list of web caches of this kind of app; share it.
-
-**Workspace storage.** This is usually the largest gain, because VS Code never deletes the folder of
-a project that is gone. It only cleans up storage of windows without a folder. Extensions keep
-their indexes here; the Java extension's can take hundreds of MB.
-
-- Each folder holds a `workspace.json` with one key: `folder` for a folder, or `workspace` for a
-  `.code-workspace` file. The value is a URI, such as `{"folder": "file:///path/to/project"}`.
-- For a `file:` URI, read the path with `QUrl::toLocalFile` and ask `AppCleaners::presence`: `Gone`
-  is a choice, `There` and `Unknown` are kept.
-- Any other scheme, such as `vscode-remote:`, is kept: the folder is on another computer.
-- A folder without `workspace.json`, or with other keys, is kept.
-- It is a choice and not unused, because `chatSessions` and `chatEditingSessions` can hold
-  conversations. Say in the reason that a project moved elsewhere gets new storage anyway.
-
-**Extensions.** `extensions.json` is an array with one entry for each installed extension;
-`relativeLocation` is the folder's name. `.obsolete` is an object with folder names as keys and
-`true` as values, and may name folders that are already gone. Never touch a folder that
-`extensions.json` names. A normal folder that neither file names is kept.
-
-### Keep
-
-`User` apart from the part above (settings, `History`, `globalStorage`, `snippets`, `profiles`),
-`Backups` (files not saved yet), `Local Storage`, `Session Storage`, `WebStorage`, `Cookies`,
-`Service Worker`, `Partitions`, `agentSessionData`, `agent-host`, `logs`.
-
-### Test
-
-A `workspace.json` with a missing folder, an existing one, one on a missing `/Volumes` disk, a remote
-one, a broken one, and a path with escaped characters (`%20`). `code.lock` missing, alive, stale and
-broken. An `.obsolete` entry that `extensions.json` also names.
 
 ## Xcode, two more parts
 
@@ -321,8 +242,8 @@ Claude Code cleans up after itself, so the gain is small:
   them by project, not one by one, because there can be hundreds. Show the project's path from `cwd`
   in the first lines of a session; the folder name cannot be turned back into a path, because
   `/`, `.` and other characters all become `-`.
-- A session that a file in `sessions` names is `Kept` while that process runs. This needs the process
-  check described under [VS Code](#is-it-running). When it cannot be decided, keep it.
+- A session that a file in `sessions` names is `Kept` while that process runs. `ProcessAlive` answers
+  that. When it cannot be decided, keep it.
 - Leave the versions to the installer.
 
 ### Keep
@@ -380,11 +301,15 @@ Directories**. **Not checked:** how to tell that an IDE runs.
 Android Studio uses the same layout under `Google/AndroidStudio<version>` in place of
 `JetBrains/<product><version>`. **Not checked** on a computer that has it.
 
+## Editors made from VS Code
+
+VS Code Insiders, VSCodium, Cursor and Antigravity use the same code with other folder names, so
+`VsCodeCleaner` could cover them. The extensions folder is `dataFolderName` in the app's
+`Contents/Resources/app/product.json`. **Not checked:** their folder names, and whether they keep the
+layout and `code.lock`.
+
 ## Sources
 
-- VS Code source: `environmentMainService.ts` (`mainLockfile`), `extensionManagementService.ts`,
-  `extensionDownloader.ts`, `codeCacheCleaner.ts` and `storageDataCleaner.ts` in
-  <https://github.com/microsoft/vscode>
 - rustup: <https://rust-lang.github.io/rustup/overrides.html> and
   <https://rust-lang.github.io/rustup/environment-variables.html>
 - nvm: <https://github.com/nvm-sh/nvm>, `README.md` and `nvm.sh`

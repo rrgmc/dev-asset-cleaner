@@ -171,9 +171,13 @@ private slots:
         const QModelIndex row = model->index(model->rowOf(f.id));
         QVERIFY(row.data(FolderModel::CanCleanRole).toBool());
         QVERIFY(row.data(FolderModel::AppRole).toBool());
-        const QString types = row.data(FolderModel::TypesRole).toString();
-        QVERIFY(types.startsWith(xcode->parts().first().name));
-        QVERIFY(types.contains(Format::bytes(unsureBytes)));
+        QCOMPARE(row.data(FolderModel::TypesRole).toString(), xcode->parts().first().name);
+        // The space to choose is under the space to clean.
+        const QString toChoose = Format::bytes(unsureBytes) + QStringLiteral(" to choose");
+        QCOMPARE(row.data(FolderModel::ChoiceBytesRole).toLongLong(), unsureBytes);
+        QVERIFY(FolderDelegate::headline(row).endsWith(QStringLiteral(" to clean")));
+        QCOMPARE(FolderDelegate::secondLine(row), toChoose);
+        QVERIFY(row.data(Qt::ToolTipRole).toString().contains(Format::bytes(unsureBytes)));
 
         // Once added, it cannot be added again.
         QVERIFY(AppsDialog(m_store.get(), {{xcode, root}}).chosen().isEmpty());
@@ -223,6 +227,15 @@ private slots:
         QTRY_VERIFY(!QFile::exists(gone));
         QTRY_VERIFY(!m_monitor->isBusy());
         QVERIFY(QFile::exists(derived + QStringLiteral("There") + hash));
+        QCOMPARE(FolderDelegate::headline(row), QStringLiteral("Nothing to clean"));
+
+        // With nothing unused, the space to choose takes the first line.
+        writeFile(unsure + QStringLiteral("/Build/out"), 3000);
+        m_monitor->rescan(f.id);
+        QTRY_VERIFY(!m_monitor->isBusy());
+        QCOMPARE(FolderDelegate::headline(row), toChoose);
+        QVERIFY(FolderDelegate::secondLine(row).isEmpty());
+        QVERIFY(!row.data(FolderModel::CanCleanRole).toBool());
     }
 
     void addedFoldersAreScanned()
@@ -701,8 +714,10 @@ private slots:
         QVERIFY(!m_monitor->isBusy());
         QVERIFY(QFile::exists(blob));
 
-        // One item left out.
+        // Everything but one item.
         cleanSelectedGroups([](CleanAllDialog *dialog) {
+            dialog->selectAllButton()->click();
+            QTRY_VERIFY(dialog->cleanButton()->isEnabled());
             QTreeWidgetItem *cache = dialog->tree()->topLevelItem(1);
             QCOMPARE(cache->childCount(), 2);
             QCOMPARE(cache->checkState(0), Qt::Checked);
@@ -716,8 +731,12 @@ private slots:
         QVERIFY(!QFile::exists(target));
         QCOMPARE(m_monitor->cleanableBytes(), 700);
 
-        // As listed, it cleans the rest.
-        cleanSelectedGroups([](CleanAllDialog *dialog) { dialog->cleanButton()->click(); });
+        // The rest.
+        cleanSelectedGroups([](CleanAllDialog *dialog) {
+            dialog->selectAllButton()->click();
+            QTRY_VERIFY(dialog->cleanButton()->isEnabled());
+            dialog->cleanButton()->click();
+        });
         QTRY_VERIFY(!m_monitor->isBusy());
         QCOMPARE(m_monitor->cleanableBytes(), 0);
         QVERIFY(!QFile::exists(blob));
@@ -745,13 +764,12 @@ private slots:
             m_monitor->rescan(cache);
             QTRY_VERIFY(!m_monitor->isBusy());
         };
+        // Nothing starts checked.
         QCOMPARE(dialog.tree()->topLevelItemCount(), 2);  // the groups
-        QCOMPARE(bytes(), 4700);
-        QVERIFY(dialog.cleanButton()->isEnabled());
-
-        dialog.selectNoneButton()->click();
+        QCOMPARE(dialog.tree()->topLevelItem(0)->checkState(0), Qt::Unchecked);
+        QCOMPARE(dialog.tree()->topLevelItem(1)->checkState(0), Qt::Unchecked);
         QVERIFY(dialog.chosen().isEmpty());
-        QTRY_VERIFY(!dialog.cleanButton()->isEnabled());
+        QVERIFY(!dialog.cleanButton()->isEnabled());
         // With nothing selected, what a new scan adds is not selected either.
         writeFile(m_dir->filePath(QStringLiteral("cache/new")), 50);
         rescan();
@@ -761,15 +779,24 @@ private slots:
         dialog.selectAllButton()->click();
         QCOMPARE(bytes(), 4750);
         QTRY_VERIFY(dialog.cleanButton()->isEnabled());
+        dialog.selectNoneButton()->click();
+        QVERIFY(dialog.chosen().isEmpty());
+        QTRY_VERIFY(!dialog.cleanButton()->isEnabled());
+        dialog.selectAllButton()->click();
+        // With everything selected, so is what a new scan adds.
+        writeFile(m_dir->filePath(QStringLiteral("cache/later")), 1);
+        rescan();
+        QCOMPARE(bytes(), 4751);
 
         // A group's box is for everything in it. The checks outlive a new scan.
         dialog.tree()->topLevelItem(0)->setCheckState(0, Qt::Unchecked);
-        QCOMPARE(bytes(), 750);
+        QCOMPARE(bytes(), 751);
         dialog.tree()->topLevelItem(1)->child(0)->child(1)->setCheckState(0, Qt::Unchecked);
-        QCOMPARE(bytes(), 700);
+        QCOMPARE(bytes(), 701);
+        // In a folder with only some items selected, a new one is not.
         writeFile(m_dir->filePath(QStringLiteral("cache/newer")), 5);
         rescan();
-        QCOMPARE(bytes(), 705);
+        QCOMPARE(bytes(), 701);
 
         // Cleaning waits for the scan of a folder with something selected.
         m_monitor->rescan(cache);
@@ -790,6 +817,15 @@ private slots:
 
         CleanAllDialog dialog(m_store.get(), m_monitor.get(), {m_store->groups().first().id},
                               CleanMethod::Delete);
+        QVERIFY(dialog.chosen().isEmpty());
+        // Checking the folder that holds the blob also checks the blob, but not the other way round.
+        dialog.tree()->topLevelItem(1)->child(0)->setCheckState(0, Qt::Checked);
+        QTRY_VERIFY(dialog.cleanButton()->isEnabled());
+        QCOMPARE(dialog.tree()->topLevelItem(0)->checkState(0), Qt::Unchecked);
+        dialog.selectNoneButton()->click();
+        QTRY_VERIFY(!dialog.cleanButton()->isEnabled());
+        dialog.tree()->topLevelItem(0)->setCheckState(0, Qt::Checked);
+        QTRY_COMPARE(dialog.tree()->topLevelItem(1)->checkState(0), Qt::Checked);
         QCOMPARE(dialog.chosen().size(), 2);
         // Leaving out the blob also leaves out the folder that holds it.
         dialog.tree()->topLevelItem(1)->child(0)->setCheckState(0, Qt::Unchecked);
@@ -827,7 +863,9 @@ private slots:
         // Cleaning the selected groups leaves the other groups alone.
         m_groups->selectId(second);
         cleanSelectedGroups([](CleanAllDialog *dialog) {
+            dialog->selectAllButton()->click();
             QCOMPARE(dialog->chosen().size(), 1);
+            QTRY_VERIFY(dialog->cleanButton()->isEnabled());
             dialog->cleanButton()->click();
         });
         QTRY_VERIFY(!QFileInfo::exists(m_dir->filePath(QStringLiteral("cache/blob"))));

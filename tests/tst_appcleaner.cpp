@@ -3,6 +3,8 @@
 #include "clean/ClaudeCleaner.h"
 #include "clean/DockerCleaner.h"
 #include "clean/Monitor.h"
+#include "clean/ProcessAlive.h"
+#include "clean/VsCodeCleaner.h"
 #include "clean/XcodeCleaner.h"
 #include "model/Store.h"
 
@@ -20,7 +22,11 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
+#include <QUrl>
 #include <QUuid>
+
+#include <chrono>
+#include <filesystem>
 
 #ifdef Q_OS_MACOS
 #include <fcntl.h>
@@ -35,6 +41,8 @@ const QString Hash = QStringLiteral("-abcdefghijklmnopqrstuvwxyzab");  // 28 let
 const QStringList DerivedData{QStringLiteral("derived-data")};
 const QStringList Simulators{QStringLiteral("simulators"), QStringLiteral("simulator-runtimes")};
 const QStringList Emulators{QStringLiteral("snapshots"), QStringLiteral("devices")};
+const QStringList VsCodeParts{QStringLiteral("caches"), QStringLiteral("project-storage"),
+                              QStringLiteral("extensions")};
 const QString Runtime = QStringLiteral("com.apple.CoreSimulator.SimRuntime.");
 
 // The id of made-up simulator or runtime number `n`.
@@ -489,7 +497,7 @@ private slots:
         }
         // Without the containers, any image could be in use.
         const DockerCleaner partial([](const QByteArray &, const QByteArray &, const CancelCheck &) {
-            return DockerEngine::Reply{200, R"({"Images": [], "BuildCache": []})", {}};
+            return DockerEngine::Reply{200, json("{'Images': [], 'BuildCache': []}"), {}};
         });
         const QList<Finding> found = partial.find(root(), DockerParts, {});
         QCOMPARE(found.size(), 1);
@@ -772,6 +780,146 @@ private slots:
 #endif
     }
 
+    void vsCodeDataIsSorted()
+    {
+        addVsCode();
+        const VsCodeCleaner cleaner = vsCode();
+        QVERIFY(cleaner.hasData(path("Code")));
+        QVERIFY(!cleaner.hasData(path("src")));
+        const ScanResult r = AppCleaners::scan(cleaner, path("Code"), VsCodeParts);
+        QVERIFY(r.error.isEmpty());
+        const QHash<QString, Verdict> expected{
+            {"Cache", Verdict::Unused},
+            {"DawnCache", Verdict::Unused},
+            {"CachedData", Verdict::Unused},
+            {"CachedExtensionVSIXs", Verdict::Unused},
+            {"Project: App", Verdict::Kept},
+            {"Project: Gone app", Verdict::Choice},
+            {"Project: gone.code-workspace", Verdict::Choice},
+            {"Project: remote", Verdict::Kept},
+            {"Project: share", Verdict::Kept},
+            {storage(6), Verdict::Kept},  // broken
+            {storage(7), Verdict::Kept},  // no workspace.json
+            {storage(8), Verdict::Kept},  // another key beside the project
+            {"Unfinished installation: ." + uuid(1), Verdict::Unused},
+            {"Unfinished installation: ." + uuid(2), Verdict::Kept},
+            {"Removed extension: a.removed-1.0.0", Verdict::Unused},
+            {"Removed extension: .b.deleting-1.0.0.vsctmp", Verdict::Unused},
+        };
+        QCOMPARE(verdicts(r.findings), expected);
+        for (const Finding &f : r.findings) {
+            QVERIFY2(!f.reason.isEmpty(), qPrintable(f.name));
+            QVERIFY(f.notice.isEmpty());
+        }
+
+        QCOMPARE(cleaner.find(path("Code"), {"caches"}, {}).size(), 4);
+        QCOMPARE(cleaner.find(path("Code"), {"project-storage"}, {}).size(), 8);
+        QCOMPARE(cleaner.find(path("Code"), {"extensions"}, {}).size(), 4);
+    }
+
+    void aRunningVsCodeKeepsEverything()
+    {
+        using State = ProcessAlive::State;
+        addVsCode();
+        // The content of code.lock, what its process does, and whether something can go.
+        struct Case
+        {
+            QByteArray lock;
+            State state;
+            bool cleans;
+        };
+        for (const Case &c : {Case{"4321", State::Running, false}, Case{"4321", State::Unknown, false},
+                              Case{"4321\n", State::Gone, true}, Case{"", State::Gone, false},
+                              Case{"not a number", State::Gone, false}}) {
+            writeFile(path("Code/code.lock"), c.lock);
+            qint64 asked = 0;
+            const VsCodeCleaner cleaner(
+                [&](qint64 pid) {
+                    asked = pid;
+                    return c.state;
+                },
+                path("extensions"));
+            const ScanResult r = AppCleaners::scan(cleaner, path("Code"), VsCodeParts);
+            QCOMPARE(r.findings.size(), 16);
+            QCOMPARE(!r.items.isEmpty(), c.cleans);
+            QCOMPARE(asked, c.lock.startsWith("4321") ? 4321 : 0);
+            for (const Finding &f : r.findings) {
+                QVERIFY(c.cleans || f.verdict == Verdict::Kept);
+                // Only a VS Code that is known to run is reported above the list.
+                QCOMPARE(!f.notice.isEmpty(), c.lock == "4321" && c.state == State::Running);
+            }
+        }
+    }
+
+    void vsCodeKeepsExtensionsOfEveryProfile()
+    {
+        addVsCode();
+        const QString removed = "Removed extension: a.removed-1.0.0";
+        const auto found = [&] { return verdicts(vsCode().find(path("Code"), {"extensions"}, {})); };
+        QCOMPARE(found().value(removed), Verdict::Unused);
+        // Another profile still has it. An old entry has only the full path.
+        const QString list = path("Code/User/profiles/abc/extensions.json");
+        writeFile(list, json("[{'location': {'path': '/home/x/extensions/A.removed-1.0.0'}}]"));
+        QVERIFY(!found().contains(removed));
+        writeFile(list, json("[{'version': '1.0.0'}]"));
+        QCOMPARE(found().value(removed), Verdict::Kept);
+        writeFile(list, "[]");
+        QCOMPARE(found().value(removed), Verdict::Unused);
+        writeFile(path("extensions/extensions.json"), "broken");
+        QCOMPARE(found().value(removed), Verdict::Kept);
+    }
+
+    void vsCodeOnAMissingDiskIsKept()
+    {
+#ifndef Q_OS_MACOS
+        QSKIP("Only macOS has its disks in /Volumes.");
+#endif
+        addVsCode();
+        addStorage(20, json("{'folder': 'file:///Volumes/dac%20no%20such%20disk/Away'}"));
+        const auto found = verdicts(vsCode().find(path("Code"), {"project-storage"}, {}));
+        QCOMPARE(found.value("Project: Away", Verdict::Unused), Verdict::Kept);
+    }
+
+    void cleaningReachesTheOtherFoldersOfAnApp()
+    {
+        addVsCode();
+        const VsCodeCleaner cleaner = vsCode();
+        const ScanResult r = AppCleaners::scan(cleaner, path("Code"), VsCodeParts);
+        QCOMPARE(r.items.size(), 7);
+        const CleanResult cleaned = AppCleaners::clean(cleaner, r.items, CleanMethod::Delete);
+        QVERIFY(cleaned.failures.isEmpty());
+        QVERIFY(!QFile::exists(path("Code/Cache")));
+        QVERIFY(!QFile::exists(path("extensions/a.removed-1.0.0")));
+        for (const char *kept :
+             {"Code/User/settings.json", "Code/Backups/file", "extensions/a.used-1.0.0/file",
+              "extensions/a.unlisted-1.0.0/file", "extensions/a.back-1.0.0/file",
+              "extensions/extensions.json"})
+            QVERIFY2(QFile::exists(path(kept)), kept);
+        QVERIFY(QFile::exists(path("Code/User/workspaceStorage/" + storage(2))));
+
+        // Without the extensions folder among the app's folders, nothing in it is found.
+        class Closed : public VsCodeCleaner
+        {
+        public:
+            using VsCodeCleaner::VsCodeCleaner;
+            QStringList otherFolders() const override { return {}; }
+        };
+        const Closed closed([](qint64) { return ProcessAlive::State::Gone; }, path("extensions"));
+        QVERIFY(!closed.find(path("Code"), {"extensions"}, {}).isEmpty());
+        QVERIFY(AppCleaners::scan(closed, path("Code"), {"extensions"}).findings.isEmpty());
+    }
+
+    void processesAreSeen()
+    {
+        using State = ProcessAlive::State;
+        QCOMPARE(ProcessAlive::state(QCoreApplication::applicationPid()), State::Running);
+        QCOMPARE(ProcessAlive::state(0), State::Unknown);
+        QCOMPARE(ProcessAlive::state(-1), State::Unknown);
+        QCOMPARE(ProcessAlive::state(Q_INT64_C(1) << 40), State::Unknown);
+        // Far above the ids that macOS and Linux give; on Windows ids are multiples of 4.
+        QCOMPARE(ProcessAlive::state(2147483645), State::Gone);
+    }
+
     void aFindingInsideOneThatGoesIsLeftOut()
     {
         // Verdict of the outer finding, and whether the inner one is listed.
@@ -948,6 +1096,70 @@ private:
         addDevice("Orphan", 90, true);
         addDevice("Fresh", 3, false);
         addIni("Gone", avd("Gone.avd"), "avd/Gone.avd");
+    }
+
+    // JSON written with single quotes. moc does not see the class in a file with raw strings.
+    static QByteArray json(const char *text) { return QByteArray(text).replace('\'', '"'); }
+
+    // The name of made-up project storage number `n`.
+    static QString storage(int n) { return QStringLiteral("%1").arg(n, 32, 16, QLatin1Char('0')); }
+
+    void addStorage(int n, const QByteArray &workspace)
+    {
+        const QString folder = path("Code/User/workspaceStorage/") + storage(n);
+        writeFile(folder + "/state.vscdb", "x");
+        if (!workspace.isEmpty())
+            writeFile(folder + "/workspace.json", workspace);
+    }
+
+    VsCodeCleaner vsCode() const
+    {
+        return VsCodeCleaner([](qint64) { return ProcessAlive::State::Gone; }, path("extensions"));
+    }
+
+    void addVsCode()
+    {
+        const auto uri = [this](const QString &project) {
+            return QUrl::fromLocalFile(path(project)).toEncoded();
+        };
+        for (const char *file : {"Cache/data", "DawnCache/data", "CachedData/abc/data",
+                                 "CachedExtensionVSIXs/a.used-1.0.0", "Local Storage/data",
+                                 "Backups/file", "User/settings.json",
+                                 "User/workspaceStorage/ext-dev/state.vscdb"})
+            writeFile(path("Code/") + file, "x");
+        QVERIFY(QDir().mkpath(path("Code/GPUCache")));  // empty: not worth listing
+        addStorage(1, "{\"folder\": \"" + uri("src/App") + "\"}");
+        addStorage(2, "{\"folder\": \"" + uri("src/Gone app") + "\"}");
+        addStorage(3, "{\"workspace\": \"" + uri("src/gone.code-workspace") + "\"}");
+        addStorage(4, json("{'folder': 'vscode-remote://ssh-remote%2Bhost/home/x/remote'}"));
+        addStorage(5, json("{'folder': 'file://server/x/share'}"));
+        addStorage(6, "{\"folder\": ");
+        addStorage(7, {});
+        addStorage(8, "{\"folder\": \"" + uri("src/Gone app") + "\", \"other\": 1}");
+
+        const QString extensions = path("extensions/");
+        for (const QString &name :
+             {QStringLiteral("a.used-1.0.0"), QStringLiteral("a.unlisted-1.0.0"),
+              QStringLiteral("a.back-1.0.0"), QStringLiteral("a.removed-1.0.0"),
+              QStringLiteral(".b.deleting-1.0.0.vsctmp"), '.' + uuid(1), '.' + uuid(2)})
+            writeFile(extensions + name + "/file", "x");
+        setAge(extensions + '.' + uuid(1), 90);
+        // "a.back" was removed and then installed again.
+        writeFile(extensions + "extensions.json",
+                  json("[{'relativeLocation': 'a.used-1.0.0'}, {'relativeLocation': 'a.back-1.0.0'}]"));
+        writeFile(extensions + ".obsolete",
+                  json("{'a.removed-1.0.0': true, 'a.back-1.0.0': true, 'a.long-gone-1.0.0': true, "
+                       "'a.unlisted-1.0.0': false}"));
+    }
+
+    // Makes a folder look last changed so many days ago.
+    static void setAge(const QString &folder, int daysAgo)
+    {
+        const auto when = std::filesystem::file_time_type::clock::now()
+                          - std::chrono::hours(24 * daysAgo);
+        std::error_code error;
+        std::filesystem::last_write_time(folder.toStdU16String(), when, error);
+        QVERIFY2(!error, error.message().c_str());
     }
 
     void addProfile(const QString &name, bool sessions)

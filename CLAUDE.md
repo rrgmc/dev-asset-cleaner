@@ -80,8 +80,9 @@ work in the main checkout's working tree, which stays on `master`.
   can block on a network drive),
   `AppCleaner` (one subclass per app, listed in `AppCleaners::all`: `XcodeCleaner`, for
   derived data, simulators and simulator runtimes, `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs,
-  `AndroidCleaner`, for the Android emulator's snapshots and virtual devices, and `DockerCleaner`, for
-  Docker Desktop's build cache, images and containers). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
+  `AndroidCleaner`, for the Android emulator's snapshots and virtual devices, `DockerCleaner`, for
+  Docker Desktop's build cache, images and containers, and `VsCodeCleaner`, for VS Code's caches,
+  project storage and extension leftovers). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
   `Unused` goes into `ScanResult::items`, so every Clean button deletes it; `Choice` only through
   `Monitor::cleanChosen`; `Kept` never. `AppCleaners::scan` measures the findings and drops links
   and paths outside the root. A finding with a `toolId` is deleted only by the app's own tool
@@ -105,7 +106,13 @@ work in the main checkout's working tree, which stays on `master`.
   API version), never through `DOCKER_HOST` or a context, which can name another computer. Its findings
   are inside Docker's disk image, so they have `Finding::isFile` off: `path` is a name, and the cleaner
   gives the size. It never uses the engine's `force` and never deletes a volume. Its root is `~/.docker`,
-  because macOS protects `~/Library/Containers`. `docs/next-app-cleaners.md` describes the apps to add
+  because macOS protects `~/Library/Containers`.
+  `VsCodeCleaner` keeps everything unless `code.lock` is missing or names a process that `ProcessAlive`
+  says is gone. Its extensions are outside its root, so it names their folder in
+  `AppCleaner::otherFolders`; keep such folders as narrow as possible. A removed extension is `Unused`
+  only when no VS Code profile's `extensions.json` names it. The storage of a deleted project is never
+  `Unused`, because it can hold chats. It is macOS only until the other systems have been checked.
+  `docs/next-app-cleaners.md` describes the apps to add
   next; remove an app's section when its cleaner is built,
   `KnownCaches` (tool caches offered in the Add menu), `SystemFolders` (the OS's trash and
   cache folders that are safe to empty, offered by `SystemFoldersDialog`; keep browser caches
@@ -120,8 +127,9 @@ work in the main checkout's working tree, which stays on `master`.
   the store (`Store::moveNextTo`, `moveGroupNextTo`); `ReorderDrop` finds the place and draws
   the style's drop indicator. "Clean all" and "Rescan all" act on the
   selected groups; Tools has the commands for every group. Cleaning several folders always goes
-  through `CleanAllDialog`, a tree of groups, folders and items with check boxes, everything checked
-  at first, and Select all and Select none. `Monitor` has no way to clean every folder: the dialog's
+  through `CleanAllDialog`, a tree of groups, folders and items with check boxes, nothing checked
+  at first, and Select all and Select none. Checking an item also checks the items inside it from
+  another folder. `Monitor` has no way to clean every folder: the dialog's
   choice goes to `Monitor::cleanItems`, which deletes only the listed paths that the new scan still
   finds in `ScanResult::items`, so never an app's `Choice`. Keep it so: no command cleans several
   folders without letting the user choose. `FolderListView` derives from
@@ -147,7 +155,8 @@ work in the main checkout's working tree, which stays on `master`.
   For an App folder the Items tab is a `FindingsView`, with a check box for each unused item and
   each choice, and the dialog's Clean button cleans what is checked. A `Finding::notice`, such as
   that Claude is running with a profile, is shown once above the list. `FolderDelegate` tags the
-  row of an App folder "app" (`AppRole`).
+  row of an App folder "app" (`AppRole`) and shows on its right the space to choose
+  (`ChoiceBytesRole`).
   `ItemsDialog` shows an `ItemsView` alone, for a subfolder or the confirmation box (Show
   items, offered only for a Matching folder). `DetectDialog` runs `Scanner::detect` in the background and returns the
   chosen types. The tray menu and tooltip are rebuilt from `Monitor::summaryChanged`.

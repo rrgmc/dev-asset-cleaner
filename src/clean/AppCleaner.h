@@ -36,9 +36,12 @@ public:
     // The folder that holds the app's data on `system`, whether or not it exists. Empty when the
     // cleaner does not support the system.
     virtual QString root(System system) const = 0;
+    // Folders outside `root` that hold data of the app, too. What is in them can be deleted like
+    // what is in `root`, so name the narrowest ones.
+    virtual QStringList otherFolders() const { return {}; }
     // Whether the app has data in the folder `root`.
     virtual bool hasData(const QString &root) const = 0;
-    // What the app stores for these parts below `root`, without sizes. A format it does not
+    // What the app stores for these parts below `root` and otherFolders(), without sizes. A format it does not
     // recognize gives Verdict::Kept, never a guess. A finding may be inside a Kept one, whose size
     // then leaves it out, but never inside one that can be deleted. One that is not a file
     // (Finding::isFile) needs its size.
@@ -65,7 +68,7 @@ QList<const AppCleaner *> installed();
 // Scans an App folder at `root`. The result's findings are everything the cleaner found, and its
 // items are only those with Verdict::Unused. Sizes are the space taken on the disk, because
 // virtual machine disks are sparse: their file size can be many times that. A finding outside
-// `root` is dropped, unless the app's own tool deletes it: then the cleaner gives its size.
+// `root` and the cleaner's otherFolders() is dropped, unless the app's own tool deletes it: then the cleaner gives its size.
 ScanResult scan(const QString &appId, const QString &root, const QStringList &parts,
                 const CancelCheck &canceled = {});
 ScanResult scan(const AppCleaner &cleaner, const QString &root, const QStringList &parts,
