@@ -14,6 +14,7 @@ struct ScanItem
 {
     QString path;
     qint64 bytes = 0;
+    QString toolId;  // as in Finding
 };
 
 // What an app's cleaner (AppCleaner) says about something the app stores.
@@ -31,6 +32,9 @@ struct Finding
     Verdict verdict = Verdict::Kept;
     QString name;    // what it is, such as the project it belongs to
     QString reason;  // why it has its verdict, for the user
+    // When set, only the app's own tool may delete it, by this id (AppCleaner::removeByTool). That
+    // is for good, so it is never Unused: the user has to pick it.
+    QString toolId;
 };
 
 struct ScanResult
@@ -138,7 +142,8 @@ QString unsafeWholeReason(const QString &path);
 // Deletes the items, or moves them to the trash. Items already in a trash
 // (SystemFolders::isInTrash) are always deleted. Read-only files and folders (such as Go's
 // module cache) are made writable first. A move that fails is reported; it never falls back
-// to deleting. An item that holds a mounted disk is left alone and reported.
+// to deleting. An item that holds a mounted disk is left alone and reported, and so is one that
+// only its app's tool may delete (AppCleaners::clean).
 CleanResult clean(const QList<ScanItem> &items, CleanMethod method,
                   const CancelCheck &canceled = {});
 

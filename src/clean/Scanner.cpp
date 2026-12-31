@@ -434,6 +434,11 @@ CleanResult clean(const QList<ScanItem> &items, CleanMethod method, const Cancel
         if (canceled && canceled())
             break;
         QString error;
+        if (!item.toolId.isEmpty()) {
+            result.failures.append(tr("%1: Only its app can delete it.")
+                                       .arg(QDir::toNativeSeparators(item.path)));
+            continue;
+        }
         // Scans leave these out; this is for a disk mounted since.
         if (MountPoints(item.path).isAtOrBelow(item.path)) {
             result.failures.append(tr("%1: Another disk is mounted in it.")

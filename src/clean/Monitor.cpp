@@ -148,7 +148,7 @@ void Monitor::cleanChosen(const QUuid &id, const QStringList &paths, CleanMethod
         QList<ScanItem> items;
         for (const Finding &f : scan.findings) {
             if (f.verdict != Verdict::Kept && paths.contains(f.path))
-                items.append(ScanItem{f.path, f.bytes});
+                items.append(ScanItem{f.path, f.bytes, f.toolId});
         }
         return items;
     });
@@ -179,13 +179,18 @@ void Monitor::startClean(const QUuid &id, CleanMethod method, const ItemPicker &
     const int generation = ++entry.generation;
     const FolderScan scan = folderScan(m_store, *f);
     const auto cancel = entry.cancel;
-    entry.future = QtConcurrent::run(&m_pool, [this, id, generation, scan, cancel, method, pick] {
+    // Empty for the other kinds.
+    const QString app = f->kind == Folder::Kind::App ? f->app : QString();
+    entry.future = QtConcurrent::run(&m_pool, [this, id, generation, scan, cancel, method, pick,
+                                               app] {
         const CancelCheck canceled = [cancel] { return cancel->load(); };
         // Scan again rather than trust an old result: the folder may have changed since.
         const ScanResult before = scan(canceled);
         CleanResult cleanResult;
         if (before.valid && before.error.isEmpty())
-            cleanResult = Scanner::clean(pick(before), method, canceled);
+            cleanResult = app.isEmpty()
+                              ? Scanner::clean(pick(before), method, canceled)
+                              : AppCleaners::clean(app, pick(before), method, canceled);
         const ScanResult after = scan(canceled);
         QMetaObject::invokeMethod(this, [this, id, generation, after, cleanResult] {
             finish(id, generation, after, &cleanResult);

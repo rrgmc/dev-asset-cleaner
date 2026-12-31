@@ -40,6 +40,7 @@
 #include <QMenu>
 #include <QProxyStyle>
 #include <QPushButton>
+#include <QMessageBox>
 #include <QScreen>
 #include <QScopeGuard>
 #include <QSettings>
@@ -338,6 +339,69 @@ private slots:
         QCOMPARE(m_monitor->result(projects).cleanableBytes, 0);
         QVERIFY(QFileInfo::exists(m_dir->filePath(QStringLiteral("projects/app/Cargo.toml"))));
         QVERIFY(QFileInfo::exists(m_dir->filePath(QStringLiteral("cache/blob"))));
+    }
+
+    // Simulators, for example, are deleted by their app's tool and never go to the trash.
+    void theQuestionSaysWhatCannotGoToTheTrash()
+    {
+        Settings settings = m_store->settings();
+        settings.deleteDirectly = false;
+        m_store->setSettings(settings);
+        Folder f;
+        f.kind = Folder::Kind::App;
+        f.name = QStringLiteral("Xcode");
+        f.app = QStringLiteral("xcode");
+        f.path = m_dir->path();
+        f.groupId = m_store->groups().first().id;
+        f.id = m_store->addFolder(f);
+        QTRY_VERIFY(m_monitor->result(f.id).valid && !m_monitor->isBusy());
+        // Made up, and nothing here is confirmed: no tool runs.
+        ScanResult r;
+        r.valid = true;
+        r.finishedAt = QDateTime::currentDateTime().addSecs(1);
+        r.findings = {{m_dir->filePath(QStringLiteral("file")), 1000, Verdict::Choice,
+                       QStringLiteral("File"), QStringLiteral("Why"), {}},
+                      {m_dir->filePath(QStringLiteral("tool")), 2000, Verdict::Choice,
+                       QStringLiteral("Simulator"), QStringLiteral("Why"),
+                       QStringLiteral("device:made up")}};
+        m_monitor->setResultForDisplay(f.id, r);
+        m_window->setConfirmCleaning(true);
+
+        struct Question
+        {
+            QString text, hint;
+        };
+        QList<Question> questions;  // for the file, the simulator and both
+        QTimer::singleShot(0, this, [&] {
+            auto *dialog = qobject_cast<CleanDetailsDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            const auto ask = [&](bool file, bool tool) {
+                QTreeWidgetItem *choices = dialog->findings()->tree()->topLevelItem(0);
+                choices->child(0)->setCheckState(0, file ? Qt::Checked : Qt::Unchecked);
+                choices->child(1)->setCheckState(0, tool ? Qt::Checked : Qt::Unchecked);
+                QTimer::singleShot(0, dialog, [&] {
+                    auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                    if (!box)
+                        return;
+                    questions.append({box->text(), box->informativeText()});
+                    box->reject();
+                });
+                dialog->cleanButton()->click();
+            };
+            ask(true, false);
+            ask(false, true);
+            ask(true, true);
+            dialog->reject();
+        });
+        emit m_list->detailsRequested(f.id);
+
+        QCOMPARE(questions.size(), 3);
+        const QString forGood = QStringLiteral("cannot be undone");
+        QVERIFY(!questions.at(0).text.contains(forGood) && questions.at(0).hint.isEmpty());
+        QVERIFY(questions.at(1).text.contains(forGood) && questions.at(1).hint.isEmpty());
+        QVERIFY(!questions.at(2).text.contains(forGood));
+        QVERIFY(questions.at(2).hint.contains(Format::bytes(2000)));
     }
 
     void subfolderDialogCleansOneSubfolder()

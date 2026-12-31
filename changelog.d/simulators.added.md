@@ -1,0 +1,1 @@
+- The Xcode entry in **Add > Apps** also lists simulators and simulator runtimes not used for 30 days, for you to choose from. Xcode's own tool deletes them for good, and the ones in use are kept. If you added Xcode before, turn the new parts on in its **Edit** dialog.

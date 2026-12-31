@@ -95,6 +95,10 @@ of a running Claude is kept. Conversations, settings and Claude Code's history a
 project on a disk that is not connected is kept. A derived data location set in Xcode's settings is
 not read.
 
+Simulators and simulator runtimes not used for 30 days are your choice. One that is running, or a
+runtime that a simulator in use needs, is kept. Xcode's own tool deletes them, so they never go to the
+trash: a simulator goes for good with the apps and data in it. Xcode can download a runtime again.
+
 ## More features
 
 - **Groups.** Sort your folders into groups, shown on the left. Drag a folder onto a group to

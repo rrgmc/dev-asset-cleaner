@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <utility>
 
 namespace {
 QString tr(const char *text)
@@ -17,6 +18,13 @@ QString tr(const char *text)
     return QCoreApplication::translate("AppCleaner", text);
 }
 } // namespace
+
+bool AppCleaner::removeByTool(const QString &, QString *error) const
+{
+    if (error)
+        *error = tr("The app has no tool for this.");
+    return false;
+}
 
 namespace AppCleaners {
 
@@ -69,23 +77,37 @@ QList<const AppCleaner *> installed()
 ScanResult scan(const QString &appId, const QString &root, const QStringList &parts,
                 const CancelCheck &canceled)
 {
+    if (const AppCleaner *cleaner = byId(appId))
+        return scan(*cleaner, root, parts, canceled);
     ScanResult result;
-    const AppCleaner *cleaner = byId(appId);
-    if (!cleaner) {
-        result.error = tr("This version does not know the app.");
-    } else if (!QFileInfo(root).isDir()) {
+    result.error = tr("This version does not know the app.");
+    result.valid = !(canceled && canceled());
+    result.finishedAt = QDateTime::currentDateTime();
+    return result;
+}
+
+ScanResult scan(const AppCleaner &cleaner, const QString &root, const QStringList &parts,
+                const CancelCheck &canceled)
+{
+    ScanResult result;
+    if (!QFileInfo(root).isDir()) {
         result.error = tr("The folder does not exist.");
     } else {
         const MountPoints mounts(root);
         const QString below = root + QLatin1Char('/');
-        for (Finding f : cleaner->find(root, parts, canceled)) {
+        for (Finding f : cleaner.find(root, parts, canceled)) {
             if (canceled && canceled())
                 break;
             const QFileInfo info(f.path);
-            if (f.path != QDir::cleanPath(f.path) || !f.path.startsWith(below)
-                || info.isSymbolicLink() || info.isJunction())
+            const bool inside = f.path.startsWith(below);
+            const bool byTool = !f.toolId.isEmpty();
+            if (f.path != QDir::cleanPath(f.path) || (!inside && !byTool) || info.isSymbolicLink()
+                || info.isJunction())
                 continue;
-            f.bytes = Scanner::diskSize(f.path, canceled);
+            if (inside)
+                f.bytes = Scanner::diskSize(f.path, canceled);
+            if (byTool && f.verdict == Verdict::Unused)
+                f.verdict = Verdict::Choice;
             if (mounts.isAtOrBelow(f.path)) {
                 f.verdict = Verdict::Kept;
                 f.reason = tr("Another disk is mounted in it.");
@@ -104,6 +126,34 @@ ScanResult scan(const QString &appId, const QString &root, const QStringList &pa
     }
     result.valid = !(canceled && canceled());
     result.finishedAt = QDateTime::currentDateTime();
+    return result;
+}
+
+CleanResult clean(const QString &appId, const QList<ScanItem> &items, CleanMethod method,
+                  const CancelCheck &canceled)
+{
+    const AppCleaner *cleaner = byId(appId);
+    return cleaner ? clean(*cleaner, items, method, canceled) : CleanResult{};
+}
+
+CleanResult clean(const AppCleaner &cleaner, const QList<ScanItem> &items, CleanMethod method,
+                  const CancelCheck &canceled)
+{
+    QList<ScanItem> files;
+    QList<ScanItem> byTool;
+    for (const ScanItem &item : items)
+        (item.toolId.isEmpty() ? files : byTool).append(item);
+    CleanResult result = Scanner::clean(files, method, canceled);
+    for (const ScanItem &item : std::as_const(byTool)) {
+        if (canceled && canceled())
+            break;
+        QString error;
+        if (cleaner.removeByTool(item.toolId, &error))
+            result.freedBytes += item.bytes;
+        else
+            result.failures.append(
+                QStringLiteral("%1: %2").arg(QDir::toNativeSeparators(item.path), error));
+    }
     return result;
 }
 

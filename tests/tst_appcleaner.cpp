@@ -1,11 +1,15 @@
 #include "clean/AppCleaner.h"
 #include "clean/ClaudeCleaner.h"
 #include "clean/Monitor.h"
+#include "clean/XcodeCleaner.h"
 #include "model/Store.h"
 
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -22,6 +26,64 @@ using AppCleaners::Presence;
 namespace {
 const QString Hash = QStringLiteral("-abcdefghijklmnopqrstuvwxyzab");  // 28 letters
 const QStringList DerivedData{QStringLiteral("derived-data")};
+const QStringList Simulators{QStringLiteral("simulators"), QStringLiteral("simulator-runtimes")};
+const QString Runtime = QStringLiteral("com.apple.CoreSimulator.SimRuntime.");
+
+// The id of made-up simulator or runtime number `n`.
+QString uuid(int n)
+{
+    return QStringLiteral("00000000-0000-4000-8000-%1").arg(n, 12, 10, QLatin1Char('0'));
+}
+
+QString daysAgo(int days)
+{
+    return QDateTime::currentDateTimeUtc().addDays(-days).toString(Qt::ISODate);
+}
+
+// Stands in for Apple's simctl, with made-up simulators and runtimes.
+struct FakeSimctl
+{
+    QJsonObject devices;   // by runtime
+    QJsonObject runtimes;  // by id
+    QList<QStringList> deletions;
+    bool fails = false;
+
+    Simctl::Result run(const QStringList &arguments)
+    {
+        if (fails)
+            return {false, {}, QStringLiteral("made-up failure")};
+        if (arguments == QStringList{"list", "devices", "-j"})
+            return {true, QJsonDocument(QJsonObject{{"devices", devices}}).toJson(), {}};
+        if (arguments == QStringList{"runtime", "list", "-j"})
+            return {true, QJsonDocument(runtimes).toJson(), {}};
+        deletions.append(arguments);
+        return {true, {}, {}};
+    }
+
+    void addDevice(const QString &runtime, int n, const QString &name, const QString &state,
+                   const QString &lastUsed, bool available = true)
+    {
+        QJsonObject device{{"udid", uuid(n)}, {"name", name}, {"state", state},
+                           {"isAvailable", available}};
+        if (!lastUsed.isEmpty())
+            device.insert("lastUsedAt", lastUsed);
+        QJsonArray list = devices.value(Runtime + runtime).toArray();
+        list.append(device);
+        devices.insert(Runtime + runtime, list);
+    }
+
+    void addRuntime(const QString &runtime, int n, const QString &lastUsed,
+                    const QString &state = QStringLiteral("Ready"), bool deletable = true)
+    {
+        runtimes.insert(uuid(n), QJsonObject{{"runtimeIdentifier", Runtime + runtime},
+                                             {"build", "1A1"},
+                                             {"path", "/made up/" + runtime},
+                                             {"sizeBytes", 8e9},
+                                             {"state", state},
+                                             {"deletable", deletable},
+                                             {"lastUsedAt", lastUsed}});
+    }
+};
 } // namespace
 
 // Builds an Xcode data folder in a temporary folder and cleans it.
@@ -140,6 +202,84 @@ private slots:
         addProject("Away", QStringLiteral("/Volumes/dac no such disk/A.xcodeproj"), 400);
         QCOMPARE(verdict(scan(), "Away"), Verdict::Kept);
 #endif
+    }
+
+    void simulatorsAreSorted()
+    {
+        FakeSimctl simctl;
+        const XcodeCleaner cleaner(addSimulators(simctl));
+        const ScanResult r = AppCleaners::scan(cleaner, root(), Simulators);
+        const QHash<QString, Verdict> expected{
+            {"Simulator: Running, iOS 27.0", Verdict::Kept},
+            {"Simulator: Recent, iOS 27.0", Verdict::Kept},
+            {"Simulator: Old, iOS 27.0", Verdict::Choice},
+            {"Simulator: Fresh, iOS 26.1", Verdict::Choice},
+            {"Simulator: No runtime, iOS 18.0", Verdict::Choice},
+            {"Runtime: iOS 27.0 (1A1)", Verdict::Kept},  // simulators in use need it
+            {"Runtime: iOS 26.1 (1A1)", Verdict::Choice},
+            {"Runtime: watchOS 26.0 (1A1)", Verdict::Kept},  // used not long ago
+            {"Runtime: tvOS 26.0 (1A1)", Verdict::Kept},     // being deleted
+            {"Runtime: xrOS 26.0 (1A1)", Verdict::Kept},     // part of the system
+        };
+        QCOMPARE(verdicts(r.findings), expected);
+        for (const Finding &f : r.findings) {
+            QVERIFY2(!f.reason.isEmpty(), qPrintable(f.name));
+            QVERIFY(!f.toolId.isEmpty());
+            QVERIFY(f.bytes > 0);
+        }
+        // Nothing that only the tool can delete goes without being picked.
+        QVERIFY(r.items.isEmpty());
+        QCOMPARE(r.cleanableBytes, 0);
+
+        // Each part by itself. A runtime is still kept for the simulators that need it.
+        QCOMPARE(AppCleaners::scan(cleaner, root(), {"simulators"}).findings.size(), 5);
+        const ScanResult runtimes = AppCleaners::scan(cleaner, root(), {"simulator-runtimes"});
+        QCOMPARE(runtimes.findings.size(), 5);
+        QCOMPARE(verdict(runtimes, "Runtime: iOS 27.0 (1A1)"), Verdict::Kept);
+
+        // Without an answer from the tool, nothing can be deleted.
+        simctl.fails = true;
+        const ScanResult failed = AppCleaners::scan(cleaner, root(), Simulators);
+        QCOMPARE(failed.findings.size(), 1);
+        QCOMPARE(failed.findings.first().verdict, Verdict::Kept);
+    }
+
+    void simulatorsAreDeletedByTheirTool()
+    {
+        FakeSimctl simctl;
+        const XcodeCleaner cleaner(addSimulators(simctl));
+        const QString old = root() + "/CoreSimulator/Devices/" + uuid(3);
+        const QList<ScanItem> items{{derived("Gone" + Hash), 1000, {}},
+                                    {old, 20, "device:" + uuid(3)},
+                                    {"/made up/iOS-26-1", 30, "runtime:" + uuid(12)}};
+
+        // Without the tool's help, the files stay.
+        const CleanResult refused = Scanner::clean(items.mid(1), CleanMethod::Delete);
+        QCOMPARE(refused.failures.size(), 2);
+        QVERIFY(QFile::exists(old));
+
+        const CleanResult c = AppCleaners::clean(cleaner, items, CleanMethod::Delete);
+        QVERIFY2(c.failures.isEmpty(), qPrintable(c.failures.join('\n')));
+        QCOMPARE(c.freedBytes, 1050);
+        QVERIFY(!QFile::exists(derived("Gone" + Hash)));
+        const QList<QStringList> expected{{"delete", uuid(3)}, {"runtime", "delete", uuid(12)}};
+        QCOMPARE(simctl.deletions, expected);
+
+        // Only ids reach the tool, never its other words.
+        simctl.deletions.clear();
+        QString error;
+        for (const QString &id : {"device:all", "runtime:all", "device:", "all", "other:x"}) {
+            error.clear();
+            QVERIFY(!cleaner.removeByTool(id, &error));
+            QVERIFY(!error.isEmpty());
+        }
+        QVERIFY(simctl.deletions.isEmpty());
+
+        simctl.fails = true;
+        const CleanResult failed = AppCleaners::clean(cleaner, items.mid(1, 1), CleanMethod::Delete);
+        QCOMPARE(failed.freedBytes, 0);
+        QCOMPARE(failed.failures.size(), 1);
+        QVERIFY(failed.failures.first().contains("made-up failure"));
     }
 
     void claudeProfilesAreSorted()
@@ -282,6 +422,25 @@ private:
         for (const Finding &f : findings)
             result.insert(f.name, f.verdict);
         return result;
+    }
+
+    // Fills `simctl`, makes the folders of its simulators, and returns a runner for it.
+    XcodeCleaner::SimctlRunner addSimulators(FakeSimctl &simctl)
+    {
+        simctl.addDevice("iOS-27-0", 1, "Running", "Booted", daysAgo(90));
+        simctl.addDevice("iOS-27-0", 2, "Recent", "Shutdown", daysAgo(3));
+        simctl.addDevice("iOS-27-0", 3, "Old", "Shutdown", daysAgo(90));
+        simctl.addDevice("iOS-26-1", 4, "Fresh", "Shutdown", {});
+        simctl.addDevice("iOS-18-0", 5, "No runtime", "Shutdown", daysAgo(90), false);
+        for (int n = 1; n <= 5; ++n)
+            writeFile(root() + "/CoreSimulator/Devices/" + uuid(n) + "/data/file", "x");
+        simctl.addDevice("iOS-27-0", 6, "Of another folder", "Shutdown", daysAgo(90));
+        simctl.addRuntime("iOS-27-0", 11, daysAgo(90));
+        simctl.addRuntime("iOS-26-1", 12, daysAgo(90));
+        simctl.addRuntime("watchOS-26-0", 13, daysAgo(3));
+        simctl.addRuntime("tvOS-26-0", 14, daysAgo(90), "Deleting");
+        simctl.addRuntime("xrOS-26-0", 15, daysAgo(90), "Ready", false);
+        return [&simctl](const QStringList &arguments) { return simctl.run(arguments); };
     }
 
     void addProfile(const QString &name, bool sessions)

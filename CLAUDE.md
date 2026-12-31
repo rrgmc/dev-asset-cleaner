@@ -79,10 +79,14 @@ work in the main checkout's working tree, which stays on `master`.
   reads the disks' free space on a thread of its own, one read at a time, as `QStorageInfo`
   can block on a network drive),
   `AppCleaner` (one subclass per app, listed in `AppCleaners::all`: `XcodeCleaner`, for
-  derived data, and `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
+  derived data, simulators and simulator runtimes, and `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
   `Unused` goes into `ScanResult::items`, so every Clean button deletes it; `Choice` only through
   `Monitor::cleanChosen`; `Kept` never. `AppCleaners::scan` measures the findings and drops links
-  and paths outside the root. `AppCleaner::root(System)` says on which systems the app exists; the
+  and paths outside the root. A finding with a `toolId` is deleted only by the app's own tool
+  (`AppCleaner::removeByTool`, for simulators `Simctl`), for good even when cleaning moves to the
+  trash, so it is `Choice` at most; it may be outside the root. `Simctl` runs CoreSimulator's binary
+  directly: `xcrun` and Xcode's `simctl` script can start installations. Tests replace it and never
+  touch real simulators. `AppCleaner::root(System)` says on which systems the app exists; the
   sorting itself must build and be tested on every system, and code that needs one system's API goes
   in its own file. A format it does not recognize is `Kept`, and `AppCleaners::presence` tells a
   deleted path from one it cannot check, such as on a disk that is not connected. A new part is off in
@@ -182,8 +186,8 @@ work in the main checkout's working tree, which stays on `master`.
   makes Matching folders. `removeTree` never follows symbolic links or junctions. Cleaning
   scans again before it deletes, so it never deletes from an old result.
 - A disk mounted below a folder is not part of it (`MountPoints`): scans leave out its files, and
-  an item that holds one is sized but never deleted, by either method. macOS mounts a connected
-  iPhone or iPad in `~/Library/Developer/CoreDevice`. Any new walk over files needs the same check.
+  an item that holds one is sized but never deleted, by either method. macOS mounts the
+  files of connected devices and running simulators in `~/Library/Developer/CoreDevice`. Any new walk over files needs the same check.
 - Cleaning moves to the trash by default (`CleanMethod`). The UI picks the method when the
   cleaning starts, through `CleanChoice::method`: Delete when `Settings::deleteDirectly` is on
   or Shift is held, except during the Clean shortcuts (`ignoreShiftInShortcuts`). Items that
