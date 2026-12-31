@@ -26,9 +26,13 @@ constexpr int ReasonColumn = 2;
 FindingsView::FindingsView(QWidget *parent)
     : QWidget(parent)
     , m_summary(new QLabel(this))
+    , m_notice(new QLabel(this))
     , m_tree(new QTreeWidget(this))
 {
     m_summary->setWordWrap(true);
+    m_notice->setWordWrap(true);
+    m_notice->setTextFormat(Qt::PlainText);  // it can hold the name of a folder
+    m_notice->hide();
     m_tree->setHeaderLabels({tr("Item"), tr("Size"), tr("Why")});
     m_tree->setUniformRowHeights(true);
     m_tree->setTextElideMode(Qt::ElideMiddle);  // the end of a path tells projects apart
@@ -47,6 +51,7 @@ FindingsView::FindingsView(QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(m_summary);
+    layout->addWidget(m_notice);
     layout->addWidget(m_tree, 1);
 }
 
@@ -55,6 +60,15 @@ void FindingsView::setResult(const ScanResult &result)
     if (result.valid && m_result.valid && result.finishedAt == m_result.finishedAt)
         return;
     m_result = result;
+
+    QStringList notices;
+    for (const Finding &f : result.findings) {
+        if (!f.notice.isEmpty() && !notices.contains(f.notice))
+            notices.append(f.notice);
+    }
+    notices.sort();  // not by size, which changes from scan to scan
+    m_notice->setText(notices.join(QLatin1Char('\n')));
+    m_notice->setVisible(!notices.isEmpty());
 
     struct Section
     {

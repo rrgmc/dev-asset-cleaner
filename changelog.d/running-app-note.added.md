@@ -1,0 +1,1 @@
+- The list of what cleaning deletes says at its top which Claude profiles are kept because Claude is running with them.

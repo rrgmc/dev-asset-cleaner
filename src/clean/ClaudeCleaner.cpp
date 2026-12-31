@@ -199,6 +199,10 @@ QList<Finding> ClaudeCleaner::find(const QString &root, const QStringList &parts
                                    : tr("Whether Claude is running with this profile cannot be "
                                         "checked.");
                 f.verdict = Verdict::Kept;
+                if (lock == FileLock::State::Held)
+                    f.notice = tr("Claude is running with the profile %1, so everything in it is "
+                                  "kept.")
+                                   .arg(profile.fileName());
             }
         }
         findings += found;

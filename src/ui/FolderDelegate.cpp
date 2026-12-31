@@ -33,6 +33,11 @@ QString FolderDelegate::buttonLabel()
     return tr("Clean");
 }
 
+QString FolderDelegate::appLabel()
+{
+    return tr("app");
+}
+
 QString FolderDelegate::outOfWarningsLabel()
 {
     return tr("not in warnings");
@@ -109,27 +114,32 @@ void FolderDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
                       Qt::AlignLeft | Qt::AlignVCenter, name);
     const int nameWidth = boldFm.horizontalAdvance(name);
     int typesLeft = textLeft + nameWidth + fm.averageCharWidth() * 2;
-    // A tag after the name of a folder that does not count in the warnings.
-    if (index.data(FolderModel::OutOfWarningsRole).toBool()) {
+    int tagLeft = textLeft + nameWidth + fm.averageCharWidth();
+    // Tags after the name: a filled one for what the row is, an outlined one for a setting.
+    const auto drawTag = [&](const QString &tag, bool filled) {
         QFont tagFont = opt.font;
         tagFont.setPointSizeF(tagFont.pointSizeF() * 0.85);
         const QFontMetrics tagFm(tagFont);
-        const QString tag = outOfWarningsLabel();
         const int tagWidth = tagFm.horizontalAdvance(tag) + 2 * TagHPadding;
         const int tagHeight = tagFm.height() + 2;
-        const int tagLeft = textLeft + nameWidth + fm.averageCharWidth();
-        if (tagLeft + tagWidth <= textLeft + textWidth) {
-            const QRectF tagRect(tagLeft + 0.5, line1 + (boldFm.height() - tagHeight) / 2.0 + 0.5,
-                                 tagWidth - 1, tagHeight - 1);
-            painter->setPen(blend(dim, background, 0.3));
-            painter->setBrush(Qt::NoBrush);
-            painter->drawRoundedRect(tagRect, tagHeight / 2.0, tagHeight / 2.0);
-            painter->setFont(tagFont);
-            painter->setPen(dim);
-            painter->drawText(tagRect, Qt::AlignCenter, tag);
-            typesLeft = tagLeft + tagWidth + fm.averageCharWidth() * 2;
-        }
-    }
+        if (tagLeft + tagWidth > textLeft + textWidth)
+            return;
+        const QRectF tagRect(tagLeft + 0.5, line1 + (boldFm.height() - tagHeight) / 2.0 + 0.5,
+                             tagWidth - 1, tagHeight - 1);
+        painter->setPen(filled ? QPen(Qt::NoPen) : QPen(blend(dim, background, 0.3)));
+        painter->setBrush(filled ? QBrush(blend(background, accent, 0.25)) : QBrush(Qt::NoBrush));
+        painter->drawRoundedRect(tagRect, tagHeight / 2.0, tagHeight / 2.0);
+        painter->setBrush(Qt::NoBrush);
+        painter->setFont(tagFont);
+        painter->setPen(filled ? textColor : dim);
+        painter->drawText(tagRect, Qt::AlignCenter, tag);
+        typesLeft = tagLeft + tagWidth + fm.averageCharWidth() * 2;
+        tagLeft += tagWidth + fm.averageCharWidth();
+    };
+    if (index.data(FolderModel::AppRole).toBool())
+        drawTag(appLabel(), true);
+    if (index.data(FolderModel::OutOfWarningsRole).toBool())
+        drawTag(outOfWarningsLabel(), false);
     const int typesWidth = textLeft + textWidth - typesLeft;
     if (typesWidth > fm.averageCharWidth() * 4) {
         painter->setFont(opt.font);

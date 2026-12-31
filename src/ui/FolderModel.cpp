@@ -112,6 +112,8 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
         return !f->inWarnings;
     case WatchedBytesRole:
         return f->kind == Folder::Kind::Watch ? QVariant(result.totalBytes) : QVariant();
+    case AppRole:
+        return f->kind == Folder::Kind::App;
     default:
         return {};
     }

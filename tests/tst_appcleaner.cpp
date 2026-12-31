@@ -353,8 +353,14 @@ private slots:
             const QList<Finding> found =
                 cleaner.find(path("Support"), {"web-caches", "cowork-vm"}, {});
             QCOMPARE(found.size(), 6);
-            for (const Finding &f : found)
-                QCOMPARE(f.verdict == Verdict::Kept, f.name.startsWith("Second"));
+            for (const Finding &f : found) {
+                const bool second = f.name.startsWith("Second");
+                QCOMPARE(f.verdict == Verdict::Kept, second);
+                // Only a Claude that is known to run is reported above the list.
+                QCOMPARE(f.notice.contains("Second account"),
+                         second && state == FileLock::State::Held);
+                QCOMPARE(f.notice.isEmpty(), !(second && state == FileLock::State::Held));
+            }
         }
     }
 

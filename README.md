@@ -78,7 +78,8 @@ a Rust project is left alone. To add your own rules, open **Tools > Cleaner type
 ### Apps
 
 An app such as Xcode mixes data that is in use with data that nothing needs any more. For an app,
-Dev Asset Cleaner checks each item and says why it can go or must stay:
+Dev Asset Cleaner checks each item and says why it can go or must stay. The list tags its row "app",
+because cleaning never deletes the whole folder shown there:
 
 - **Unused:** nothing uses it any more. The Clean button deletes these.
 - **Your choice:** probably not needed, but the app cannot be sure. Double-click the row, check the
@@ -94,7 +95,8 @@ device is unused after 30 days. A running device is kept. The Android SDK is not
 **Claude** (macOS): the desktop app's web caches are unused, in every profile it finds, such as those of
 several accounts. The Cowork virtual machine is kept in a profile with Cowork sessions, and your choice
 in the others. Claude downloads it again when it needs it. Quit Claude first: everything in the profile
-of a running Claude is kept. Conversations, settings and Claude Code's history are never listed.
+of a running Claude is kept, and a line above the items names that profile. Conversations, settings and
+Claude Code's history are never listed.
 
 **Xcode** (macOS): the derived data of projects that no longer exist is unused. Projects not used for
 30 days, data that does not say which project it is for, and Xcode's shared caches are your choice. A
