@@ -1,1 +1,0 @@
-- **Add > Apps** also finds Node.js versions on macOS. It cleans what nvm downloaded for versions that are installed already, and lists the versions that were not used for 30 days, about 200 MB each, for you to choose from.

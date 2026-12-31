@@ -1,1 +1,0 @@
-- **Add > Apps** also finds VS Code on macOS. Its caches and what is left of removed extensions are cleaned. What it stored for projects that no longer exist is listed for you to choose from. Everything is kept while VS Code runs.
