@@ -13,13 +13,12 @@ was checked on Windows or Linux: paths for them come from documentation.
 
 | Order | App | Why | Work |
 |---|---|---|---|
-| 1 | [Xcode, two more parts](#xcode-two-more-parts) | Device support files take several GB for each system version | Two parts in `XcodeCleaner` |
-| 2 | [Rust toolchains](#rust-toolchains) | 1 to 2 GB for each toolchain, never deleted by rustup | New cleaner that runs `rustup` |
-| 3 | [Node.js versions (nvm)](#nodejs-versions-nvm) | About 200 MB for each version, never deleted by nvm | New cleaner |
-| 4 | [Known caches](#known-caches) | Playwright, Puppeteer and uv | Three entries in `KnownCaches` |
-| 5 | [Claude Code](#claude-code) | Cleans up after itself, except for sessions of the desktop app | New cleaner, small gain |
-| 6 | [Gradle](#gradle) | Cleans up after itself after 30 days | Probably not worth a cleaner |
-| 7 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
+| 1 | [Rust toolchains](#rust-toolchains) | 1 to 2 GB for each toolchain, never deleted by rustup | New cleaner that runs `rustup` |
+| 2 | [Node.js versions (nvm)](#nodejs-versions-nvm) | About 200 MB for each version, never deleted by nvm | New cleaner |
+| 3 | [Known caches](#known-caches) | Playwright, Puppeteer and uv | Three entries in `KnownCaches` |
+| 4 | [Claude Code](#claude-code) | Cleans up after itself, except for sessions of the desktop app | New cleaner, small gain |
+| 5 | [Gradle](#gradle) | Cleans up after itself after 30 days | Probably not worth a cleaner |
+| 6 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
 
 ## Rules for every cleaner
 
@@ -44,48 +43,6 @@ These come from `AppCleaner.h`, `AppCleaner.cpp` and the existing cleaners.
 - With each cleaner: add it to `AppCleaners::all`, to `CMakeLists.txt`, to `tst_appcleaner`, to the
   README (both places that name the apps), to `site/index.html` and to `CLAUDE.md`, and add a
   changelog fragment.
-
-## Xcode, two more parts
-
-Both belong in the existing `XcodeCleaner`, whose root is `~/Library/Developer`. A new part is off in
-the folders added before it. macOS only.
-
-### Device support (`device-support`)
-
-When a device is connected for the first time with a new system version, Xcode copies that system's
-debug symbols, which take 3 GB or more. Xcode keeps the copies of old versions.
-
-- Folders: `Xcode/iOS DeviceSupport/<name>`. Other systems have folders beside it, such as
-  `watchOS DeviceSupport` and `tvOS DeviceSupport`; match every folder in `Xcode` whose name ends in
-  ` DeviceSupport`. **Not checked:** the exact names for systems other than iOS.
-- Current names are `<model> <version> (<build>)`, such as `iPhone15,2 26.1 (23B85)`. Older names have
-  no model: `16.4 (20E247)`. Show the name as it is; do not depend on the format.
-- A finished copy has a file `.finalized`. `.copying_lock` and `.processing_lock` stay after the copy, so
-  they say nothing. Without `.finalized` the copy may still run: keep it, unless it was last changed
-  more than 30 days ago.
-- Verdict: `Choice`. There is no record of the last use. Give the date the copy was made
-  (`DateCollected` is not in every version, so use the folder's date) and say that Xcode copies the
-  symbols again from the device, which needs the device with that system version.
-- Delete the folder as a normal item. No tool is needed, and it can go to the trash.
-
-### Archives (`archives`)
-
-An archive is the result of **Product > Archive**: the app as it was sent to the App Store, with the
-debug symbols (dSYM files) that make its crash reports readable.
-
-- Folders: `Xcode/Archives/<yyyy-mm-dd>/<name>.xcarchive`.
-- `Info.plist` in it is an XML property list with `Name`, `SchemeName`, `CreationDate` and
-  `ArchiveVersion` at the top level. `readPlist` in `XcodeCleaner.cpp` reads it and skips the nested
-  `ApplicationProperties`, which holds the app's version.
-- Verdict: `Choice`, always. Say that crash reports of that version can no longer be read without it,
-  and that it cannot be made again exactly.
-- An empty date folder stays behind. That is harmless.
-- **Not checked:** an archive location set in Xcode's settings. Do not read it.
-
-### Test
-
-Device support with and without `.finalized`, with an old name, and of another system. An archive with
-a normal, a missing and a binary `Info.plist` (show the folder's name then).
 
 ## Rust toolchains
 

@@ -79,7 +79,7 @@ work in the main checkout's working tree, which stays on `master`.
   reads the disks' free space on a thread of its own, one read at a time, as `QStorageInfo`
   can block on a network drive),
   `AppCleaner` (one subclass per app, listed in `AppCleaners::all`: `XcodeCleaner`, for
-  derived data, simulators and simulator runtimes, `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs,
+  derived data, simulators, simulator runtimes, device support files and archives, `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs,
   `AndroidCleaner`, for the Android emulator's snapshots and virtual devices, `DockerCleaner`, for
   Docker Desktop's build cache, images and containers, and `VsCodeCleaner`, for VS Code's caches,
   project storage and extension leftovers). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
@@ -89,7 +89,9 @@ work in the main checkout's working tree, which stays on `master`.
   (`AppCleaner::removeByTool`, for simulators `Simctl`), for good even when cleaning moves to the
   trash, so it is `Choice` at most; it may be outside the root. `Simctl` runs CoreSimulator's binary
   directly: `xcrun` and Xcode's `simctl` script can start installations. Tests replace it and never
-  touch real simulators. `AppCleaner::root(System)` says on which systems the app exists; the
+  touch real simulators. Device support and archives are always `Choice`: nothing records their last use,
+  and an archive cannot be made again exactly. Device support without `.finalized` may still be copied, so
+  it is `Kept` for 30 days. `AppCleaner::root(System)` says on which systems the app exists; the
   sorting itself must build and be tested on every system, and code that needs one system's API goes
   in its own file. A format it does not recognize is `Kept`, and `AppCleaners::presence` tells a
   deleted path from one it cannot check, such as on a disk that is not connected. A new part is off in

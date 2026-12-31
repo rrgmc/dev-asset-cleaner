@@ -16,6 +16,7 @@
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QLocale>
 #include <QSemaphore>
 #include <QSet>
 #include <QSignalSpy>
@@ -343,6 +344,87 @@ private slots:
         addProject("Away", QStringLiteral("/Volumes/dac no such disk/A.xcodeproj"), 400);
         QCOMPARE(verdict(scan(), "Away"), Verdict::Kept);
 #endif
+    }
+
+    void xcodeDeviceSupportIsSorted()
+    {
+        const auto add = [this](const QString &name, bool finished, int age) {
+            const QString folder = root() + "/Xcode/" + name;
+            writeFile(folder + "/Symbols/usr/lib/dyld", "x");
+            writeFile(folder + "/.copying_lock", {});
+            if (finished)
+                writeFile(folder + "/.finalized", "x");
+            setAge(folder, age);
+        };
+        add("iOS DeviceSupport/iPhone15,2 26.1 (23B85)", true, 5);
+        add("iOS DeviceSupport/16.4 (20E247)", true, 400);
+        add("iOS DeviceSupport/iPhone15,2 27.0 (24A1)", false, 5);
+        add("iOS DeviceSupport/iPhone15,2 25.0 (22A1)", false, 90);
+        add("watchOS DeviceSupport/Watch7,1 26.0 (23R1)", true, 5);
+        add("Other/16.4 (20E247)", true, 400);
+        writeFile(root() + "/Xcode/iOS DeviceSupport/16.4 (20E247)/Info.plist",
+                  plist("<key>DateCollected</key><date>2023-03-28T10:00:00Z</date>"));
+
+        const ScanResult r = AppCleaners::scan("xcode", root(), {"device-support"});
+        const QHash<QString, Verdict> expected{
+            {"iOS device support: iPhone15,2 26.1 (23B85)", Verdict::Choice},
+            {"iOS device support: 16.4 (20E247)", Verdict::Choice},
+            {"iOS device support: iPhone15,2 27.0 (24A1)", Verdict::Kept},  // may still be copied
+            {"iOS device support: iPhone15,2 25.0 (22A1)", Verdict::Choice},
+            {"watchOS device support: Watch7,1 26.0 (23R1)", Verdict::Choice},
+        };
+        QCOMPARE(verdicts(r.findings), expected);
+        QVERIFY(r.items.isEmpty());  // never without the user's choice
+        // The date in Info.plist counts more than the folder's.
+        QVERIFY(reason(r, "iOS device support: 16.4 (20E247)").contains(shortDate(2023, 3, 28)));
+    }
+
+    void xcodeArchivesAreTheUsersChoice()
+    {
+        const QString archives = root() + "/Xcode/Archives/";
+        const QString app = archives + "2025-05-01/App 01-05-25, 10.00.xcarchive";
+        writeFile(app + "/Info.plist",
+                  plist("<key>ApplicationProperties</key><dict>"
+                        "<key>Architectures</key><array><string>arm64</string></array>"
+                        "<key>CFBundleShortVersionString</key><string>2.1</string>"
+                        "<key>Name</key><string>Inner</string></dict>"
+                        "<key>ArchiveVersion</key><integer>2</integer>"
+                        "<key>CreationDate</key><date>2025-05-01T10:00:00Z</date>"
+                        "<key>Name</key><string>App</string>"));
+        writeFile(archives + "2025-05-01/Library.xcarchive/Info.plist",
+                  plist("<key>Name</key><string>A &amp; B</string>"));
+        writeFile(archives + "2025-05-02/Binary 1.xcarchive/Info.plist", "bplist00 not xml");
+        writeFile(archives + "2025-05-02/Missing 1.5.xcarchive/dSYMs/file", "x");
+        writeFile(archives + "2025-05-02/notes/file", "x");
+
+        const ScanResult r = AppCleaners::scan("xcode", root(), {"archives"});
+        const QHash<QString, Verdict> expected{
+            {"Archive: App 2.1", Verdict::Choice},
+            {"Archive: A & B", Verdict::Choice},
+            {"Archive: Binary 1", Verdict::Choice},
+            {"Archive: Missing 1.5", Verdict::Choice},
+        };
+        QCOMPARE(verdicts(r.findings), expected);
+        QVERIFY(r.items.isEmpty());
+        QVERIFY(reason(r, "Archive: App 2.1").contains(shortDate(2025, 5, 1)));
+
+        const CleanResult cleaned =
+            AppCleaners::clean("xcode", {ScanItem{app, 1}}, CleanMethod::Delete);
+        QVERIFY(cleaned.failures.isEmpty());
+        QVERIFY(!QFile::exists(app));
+        QCOMPARE(AppCleaners::scan("xcode", root(), {"archives"}).findings.size(), 3);
+    }
+
+    void xcodeIsFoundByAnyOfItsData()
+    {
+        const AppCleaner *xcode = AppCleaners::byId("xcode");
+        for (const char *folder : {"DerivedData", "Archives", "tvOS DeviceSupport"}) {
+            const QString other = path(QStringLiteral("only ") + folder);
+            QVERIFY(QDir().mkpath(other + "/Xcode"));
+            QVERIFY(!xcode->hasData(other));
+            QVERIFY(QDir().mkpath(other + "/Xcode/" + folder));
+            QVERIFY2(xcode->hasData(other), folder);
+        }
     }
 
     void simulatorsAreSorted()
@@ -1031,6 +1113,26 @@ private:
         for (const Finding &f : findings)
             result.insert(f.name, f.verdict);
         return result;
+    }
+
+    static QByteArray plist(const QByteArray &content)
+    {
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist>\n"
+               "<plist version=\"1.0\"><dict>" + content + "</dict></plist>\n";
+    }
+
+    static QString shortDate(int year, int month, int day)
+    {
+        return QLocale().toString(QDate(year, month, day), QLocale::ShortFormat);
+    }
+
+    static QString reason(const ScanResult &r, const QString &name)
+    {
+        for (const Finding &f : r.findings) {
+            if (f.name == name)
+                return f.reason;
+        }
+        return {};
     }
 
     // Fills `simctl`, makes the folders of its simulators, and returns a runner for it.
