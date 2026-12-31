@@ -5,7 +5,8 @@
 
 // The disks and other file systems mounted at a folder or below it, as they were when this was
 // made. Their files are not the folder's: scans leave them out and cleaning never touches them.
-// macOS mounts a connected iPhone or iPad this way, in ~/Library/Developer/CoreDevice.
+// macOS mounts the files of connected devices and running simulators this way, in
+// ~/Library/Developer/CoreDevice.
 //
 // On Windows a mounted disk is a junction, which scans never follow anyway, so this stays empty.
 class MountPoints
