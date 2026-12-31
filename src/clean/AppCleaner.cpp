@@ -3,6 +3,7 @@
 #include "AndroidCleaner.h"
 #include "ClaudeCleaner.h"
 #include "DockerCleaner.h"
+#include "GradleCleaner.h"
 #include "MountPoints.h"
 #include "NvmCleaner.h"
 #include "RustupCleaner.h"
@@ -64,12 +65,13 @@ const QList<const AppCleaner *> &all()
     static const AndroidCleaner android;
     static const ClaudeCleaner claude;
     static const DockerCleaner docker;
+    static const GradleCleaner gradle;
     static const NvmCleaner nvm;
     static const RustupCleaner rustup;
     static const VsCodeCleaner vsCode;
     static const XcodeCleaner xcode;
-    static const QList<const AppCleaner *> cleaners{&android, &claude, &docker, &nvm,
-                                                      &rustup, &vsCode, &xcode};
+    static const QList<const AppCleaner *> cleaners{&android, &claude, &docker, &gradle,
+                                                      &nvm, &rustup, &vsCode, &xcode};
     return cleaners;
 }
 
