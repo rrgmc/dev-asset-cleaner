@@ -1,1 +1,0 @@
-- **Add > Apps** finds apps on this computer whose data can be cleaned item by item. The first is Xcode, on macOS: derived data of projects that no longer exist is cleaned, and data of projects not used for 30 days is listed for you to choose from.
