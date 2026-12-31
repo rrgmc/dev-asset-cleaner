@@ -70,6 +70,10 @@ CleanAllDialog::CleanAllDialog(Store *store, Monitor *monitor, const QList<QUuid
     m_tree->setTextElideMode(Qt::ElideMiddle);  // the end of a path tells projects apart
     m_tree->header()->setStretchLastSection(true);
     m_tree->setColumnWidth(NameColumn, 380);
+    // Wide enough for every size, also those in folders that are still closed.
+    QFont bold = font();
+    bold.setBold(true);
+    m_tree->setColumnWidth(SizeColumn, QFontMetrics(bold).horizontalAdvance(Format::bytes(999)) + 24);
     ItemCheckStyle::apply(m_tree);
     connect(m_tree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem *row, int column) {
         const QString path = row->data(NameColumn, PathRole).toString();
@@ -96,7 +100,7 @@ CleanAllDialog::CleanAllDialog(Store *store, Monitor *monitor, const QList<QUuid
     m_status->setWordWrap(true);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
-    buttons->addButton(m_cleanButton, QDialogButtonBox::ActionRole);
+    buttons->addButton(m_cleanButton, QDialogButtonBox::AcceptRole);
     // Enter must not clean: Cancel is the default button.
     m_cleanButton->setAutoDefault(false);
     buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
@@ -242,7 +246,6 @@ void CleanAllDialog::fill()
         if (it.key() == currentId && currentPath.isEmpty())
             newCurrent = it.value();
     }
-    m_tree->resizeColumnToContents(SizeColumn);
     if (newCurrent)
         m_tree->setCurrentItem(newCurrent);
     m_tree->verticalScrollBar()->setValue(scroll);
