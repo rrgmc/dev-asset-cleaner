@@ -1282,6 +1282,48 @@ private slots:
         QVERIFY(label(QStringLiteral("&Excluded:"))->isVisible());
     }
 
+    void theToolbarShowsTheSizeOfWatchFolders()
+    {
+        auto *usage = m_window->findChild<UsagePanel *>();
+        QVERIFY(usage);
+        const QString watchOnly = QStringLiteral("Watch only");
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("projects")), Folder::Kind::Matching,
+                                {QStringLiteral("rust")});
+        QTRY_COMPARE(m_monitor->cleanableBytes(), 4000);
+        QVERIFY(!m_monitor->watchedBytes());
+        QVERIFY(!usage->captions().contains(watchOnly));
+
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("cache")), Folder::Kind::Watch);
+        const QUuid id = m_store->folders().last().id;
+        QTRY_VERIFY(!m_monitor->isBusy() && m_monitor->result(id).valid);
+        const qint64 size = m_monitor->result(id).totalBytes;
+        QVERIFY(size > 0);
+        QCOMPARE(m_monitor->watchedBytes().value_or(0), size);
+        // It is not space to clean, so it is in no other column.
+        QCOMPARE(m_monitor->cleanableBytes(), 4000);
+        QTRY_COMPARE(usage->captions().last(), watchOnly);
+        QCOMPARE(usage->sizeColor(watchOnly), usage->palette().color(QPalette::WindowText));
+        QVERIFY(usage->toolTip().contains(
+            QStringLiteral("Watch-only folders: %1 used").arg(Format::bytes(size))));
+    }
+
+    void aNarrowToolbarLeavesOutTheLastSizes()
+    {
+        UsagePanel panel;
+        panel.setUsage(5000, 3000, true, 4000, Severity::None, 9000);
+        const QStringList all = panel.captions();
+        QCOMPARE(all, (QStringList{QStringLiteral("All folders"), QStringLiteral("In warnings"),
+                                   QStringLiteral("Selected"), QStringLiteral("Watch only")}));
+        panel.resize(panel.sizeHint());
+        QCOMPARE(panel.shownCaptions(), all);
+        panel.resize(panel.sizeHint().width() - 1, panel.height());
+        QCOMPARE(panel.shownCaptions(), all.first(3));
+        panel.resize(panel.minimumSizeHint());
+        QCOMPARE(panel.shownCaptions(), all.first(1));
+        // The tooltip still has every size.
+        QVERIFY(panel.toolTip().contains(QStringLiteral("Watch-only folders")));
+    }
+
     void watchFoldersOfferNoCleaning()
     {
         const QString cache = QDir::cleanPath(m_dir->filePath(QStringLiteral("cache")));

@@ -10,7 +10,7 @@ namespace {
 constexpr int HPadding = 10;
 constexpr int VPadding = 3;
 constexpr int ColumnGap = 22;
-constexpr int NumberGap = 6;  // between the size and "to clean"
+constexpr int NumberGap = 6;  // between the size and its unit
 constexpr int LineGap = 1;
 constexpr qreal BigScale = 1.6;
 
@@ -38,23 +38,27 @@ UsagePanel::UsagePanel(QWidget *parent)
     : QWidget(parent)
 {
     setObjectName(QStringLiteral("usagePanel"));
-    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
 }
 
 void UsagePanel::setUsage(qint64 allBytes, qint64 selectionBytes, bool showSelection,
-                          qint64 warningBytes, Severity warningLevel)
+                          qint64 warningBytes, Severity warningLevel,
+                          std::optional<qint64> watchedBytes)
 {
     m_warningLevel = warningLevel;
     m_all = allBytes;
     m_selection = selectionBytes;
     m_showSelection = showSelection;
     m_warning = warningBytes;
+    m_watched = watchedBytes;
 
     QString tip = tr("All folders: %1").arg(cleanableText(allBytes));
     if (warningBytes != allBytes)
         tip += QLatin1Char('\n') + tr("Folders in the warnings: %1").arg(cleanableText(warningBytes));
     if (showSelection)
         tip += QLatin1Char('\n') + tr("Selected groups: %1").arg(cleanableText(selectionBytes));
+    if (watchedBytes)
+        tip += QLatin1Char('\n') + tr("Watch-only folders: %1 used").arg(Format::bytes(*watchedBytes));
     setToolTip(tip);
 
     updateGeometry();
@@ -78,21 +82,24 @@ QFont UsagePanel::smallFont() const
 
 QList<UsagePanel::Column> UsagePanel::columns() const
 {
-    QList<Column> list{{tr("All folders"), m_all, CleanableColor}};
+    QList<Column> list{{tr("All folders"), m_all, CleanableColor, toCleanLabel()}};
     if (m_warning != m_all) {
         list.append({tr("In warnings"), m_warning,
                      m_warningLevel == Severity::None ? QColor()
-                                                      : Icons::severityTextColor(m_warningLevel)});
+                                                      : Icons::severityTextColor(m_warningLevel),
+                     toCleanLabel()});
     }
     if (m_showSelection)
-        list.append({tr("Selected"), m_selection, QColor()});
+        list.append({tr("Selected"), m_selection, QColor(), toCleanLabel()});
+    if (m_watched)
+        list.append({tr("Watch only"), *m_watched, QColor(), tr("used")});
     return list;
 }
 
 QColor UsagePanel::sizeColor(const Column &column) const
 {
     const QColor text = palette().color(QPalette::WindowText);
-    if (column.cleanableBytes <= 0)
+    if (column.bytes <= 0)
         return blend(text, palette().color(QPalette::Window), 0.45);
     return column.color.isValid() ? column.color : text;
 }
@@ -106,11 +113,29 @@ QColor UsagePanel::sizeColor(const QString &caption) const
     return {};
 }
 
-QStringList UsagePanel::captions() const
+QStringList UsagePanel::captionsOf(const QList<Column> &columns)
 {
     QStringList list;
-    for (const Column &c : columns())
+    for (const Column &c : columns)
         list.append(c.caption);
+    return list;
+}
+
+QStringList UsagePanel::captions() const
+{
+    return captionsOf(columns());
+}
+
+QStringList UsagePanel::shownCaptions() const
+{
+    return captionsOf(shownColumns());
+}
+
+QList<UsagePanel::Column> UsagePanel::shownColumns() const
+{
+    QList<Column> list = columns();
+    while (list.size() > 1 && widthOf(list) > width())
+        list.removeLast();
     return list;
 }
 
@@ -118,22 +143,29 @@ int UsagePanel::columnWidth(const Column &column) const
 {
     const QFontMetrics big(bigFont());
     const QFontMetrics small(smallFont());
-    const int numbers = big.horizontalAdvance(Format::bytes(column.cleanableBytes)) + NumberGap
-                        + small.horizontalAdvance(toCleanLabel());
+    const int numbers = big.horizontalAdvance(Format::bytes(column.bytes)) + NumberGap
+                        + small.horizontalAdvance(column.unit);
     return std::max(numbers, small.horizontalAdvance(column.caption));
+}
+
+int UsagePanel::widthOf(const QList<Column> &columns) const
+{
+    int width = 2 * HPadding + ColumnGap * (int(columns.size()) - 1);
+    for (const Column &c : columns)
+        width += columnWidth(c);
+    return width;
 }
 
 QSize UsagePanel::sizeHint() const
 {
-    const QFontMetrics big(bigFont());
-    const QFontMetrics small(smallFont());
-    int width = 2 * HPadding;
-    const QList<Column> cols = columns();
-    for (const Column &c : cols)
-        width += columnWidth(c);
-    width += ColumnGap * (int(cols.size()) - 1);
-    const int height = 2 * VPadding + small.height() + LineGap + big.height();
-    return QSize(width, height);
+    const int height = 2 * VPadding + QFontMetrics(smallFont()).height() + LineGap
+                       + QFontMetrics(bigFont()).height();
+    return QSize(widthOf(columns()), height);
+}
+
+QSize UsagePanel::minimumSizeHint() const
+{
+    return QSize(widthOf(columns().first(1)), sizeHint().height());
 }
 
 void UsagePanel::paintEvent(QPaintEvent *)
@@ -150,7 +182,7 @@ void UsagePanel::paintEvent(QPaintEvent *)
     const QColor rule = blend(text, window, 0.85);
 
     int x = HPadding;
-    const QList<Column> cols = columns();
+    const QList<Column> cols = shownColumns();
     for (int i = 0; i < cols.size(); ++i) {
         const Column &c = cols[i];
         if (i > 0) {
@@ -168,14 +200,14 @@ void UsagePanel::paintEvent(QPaintEvent *)
         y += smallMetrics.height() + LineGap;
 
         const int baseline = y + bigMetrics.ascent();
-        const QString size = Format::bytes(c.cleanableBytes);
+        const QString size = Format::bytes(c.bytes);
         painter.setFont(big);
         painter.setPen(sizeColor(c));
         painter.drawText(QPoint(x, baseline), size);
         painter.setFont(small);
         painter.setPen(dim);
         painter.drawText(QPoint(x + bigMetrics.horizontalAdvance(size) + NumberGap, baseline),
-                         toCleanLabel());
+                         c.unit);
 
         x += columnWidth(c) + ColumnGap;
     }

@@ -1,0 +1,1 @@
+- In a narrow window, the toolbar leaves out its last sizes instead of hiding all of them.
