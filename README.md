@@ -30,7 +30,7 @@ Download the latest version from the
      an app's data.
    - A tool cache it found on this computer, such as the npm, Go or Gradle cache.
    - **Apps** for apps on this computer whose data the app understands, today Android
-     emulators, Claude, Docker, Rust toolchains, VS Code and Xcode on macOS. It lists the ones it finds and what each could free.
+     emulators, Claude, Docker, Node.js versions, Rust toolchains, VS Code and Xcode on macOS. It lists the ones it finds and what each could free.
    - **Add system folders** for the Recycle Bin or Trash and other system caches that are safe
      to empty.
 2. Each row shows how much space cleaning would free, or how much a watch-only folder uses. Click its **Clean** button.
@@ -107,6 +107,11 @@ days ago are your choice. Docker Desktop has to run, because everything is insid
 itself deletes the items, so they never go to the trash: a container goes for good with the files written
 in it. You can download or build most images again. An image's size leaves out what it shares with other
 images. Volumes are shown, but never deleted. Only Docker Desktop on this computer is looked at.
+
+**Node.js versions** (macOS): what nvm downloaded for versions that are installed already is unused.
+Versions that were not used for 30 days are your choice, about 200 MB each. The programs you installed for
+a version with `npm install -g` go with it, and the app names them. The default version is kept. Only nvm's
+usual folder, `~/.nvm`, is read.
 
 **Rust toolchains** (macOS): the Rust versions that rustup installed and that were not used for 30 days
 are your choice. Each takes 1 to 2 GB. The default toolchain and one that rustup has set for a folder are
