@@ -78,7 +78,8 @@ a Rust project is left alone. To add your own rules, open **Tools > Cleaner type
 ### Apps
 
 An app such as Xcode mixes data that is in use with data that nothing needs any more. For an app,
-Dev Asset Cleaner checks each item and says why it can go or must stay:
+Dev Asset Cleaner checks each item and says why it can go or must stay. The list tags its row "app",
+because cleaning never deletes the whole folder shown there:
 
 - **Unused:** nothing uses it any more. The Clean button deletes these.
 - **Your choice:** probably not needed, but the app cannot be sure. Double-click the row, check the

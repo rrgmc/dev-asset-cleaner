@@ -125,7 +125,8 @@ work in the main checkout's working tree, which stays on `master`.
   number of items in large type, without the list, which can hold thousands of items.
   For an App folder the Items tab is a `FindingsView`, with a check box for each unused item and
   each choice, and the dialog's Clean button cleans what is checked. A `Finding::notice`, such as
-  that Claude is running with a profile, is shown once above the list.
+  that Claude is running with a profile, is shown once above the list. `FolderDelegate` tags the
+  row of an App folder "app" (`AppRole`).
   `ItemsDialog` shows an `ItemsView` alone, for a subfolder or the confirmation box (Show
   items, offered only for a Matching folder). `DetectDialog` runs `Scanner::detect` in the background and returns the
   chosen types. The tray menu and tooltip are rebuilt from `Monitor::summaryChanged`.

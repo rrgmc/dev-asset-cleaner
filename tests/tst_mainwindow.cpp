@@ -168,6 +168,7 @@ private slots:
         const FolderModel *model = m_window->findChild<FolderModel *>();
         const QModelIndex row = model->index(model->rowOf(f.id));
         QVERIFY(row.data(FolderModel::CanCleanRole).toBool());
+        QVERIFY(row.data(FolderModel::AppRole).toBool());
         const QString types = row.data(FolderModel::TypesRole).toString();
         QVERIFY(types.startsWith(xcode->parts().first().name));
         QVERIFY(types.contains(Format::bytes(unsureBytes)));
@@ -1241,6 +1242,7 @@ private slots:
         QVERIFY(folders);
         const QModelIndex row = folders->index(folders->rowOf(f.id), 0);
         QVERIFY(row.data(FolderModel::OutOfWarningsRole).toBool());
+        QVERIFY(!row.data(FolderModel::AppRole).toBool());
         QVERIFY(!row.data(FolderModel::WarningRole).toBool());
     }
 
