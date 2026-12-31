@@ -30,7 +30,7 @@ Download the latest version from the
      an app's data.
    - A tool cache it found on this computer, such as the npm, Go or Gradle cache.
    - **Apps** for apps on this computer whose data the app understands, today Android
-     emulators, Claude, Docker, VS Code and Xcode on macOS. It lists the ones it finds and what each could free.
+     emulators, Claude, Docker, Rust toolchains, VS Code and Xcode on macOS. It lists the ones it finds and what each could free.
    - **Add system folders** for the Recycle Bin or Trash and other system caches that are safe
      to empty.
 2. Each row shows how much space cleaning would free, or how much a watch-only folder uses. Click its **Clean** button.
@@ -107,6 +107,11 @@ days ago are your choice. Docker Desktop has to run, because everything is insid
 itself deletes the items, so they never go to the trash: a container goes for good with the files written
 in it. You can download or build most images again. An image's size leaves out what it shares with other
 images. Volumes are shown, but never deleted. Only Docker Desktop on this computer is looked at.
+
+**Rust toolchains** (macOS): the Rust versions that rustup installed and that were not used for 30 days
+are your choice. Each takes 1 to 2 GB. The default toolchain and one that rustup has set for a folder are
+kept. rustup deletes them, so they never go to the trash, but it can download them again when a project
+asks for one. A folder set with `RUSTUP_HOME` is not read.
 
 **VS Code** (macOS): its caches, removed extensions that are still on the disk, and installations of
 extensions that did not finish within 30 days are unused. VS Code also stores data for each project you

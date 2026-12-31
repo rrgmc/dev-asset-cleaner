@@ -13,12 +13,11 @@ was checked on Windows or Linux: paths for them come from documentation.
 
 | Order | App | Why | Work |
 |---|---|---|---|
-| 1 | [Rust toolchains](#rust-toolchains) | 1 to 2 GB for each toolchain, never deleted by rustup | New cleaner that runs `rustup` |
-| 2 | [Node.js versions (nvm)](#nodejs-versions-nvm) | About 200 MB for each version, never deleted by nvm | New cleaner |
-| 3 | [Known caches](#known-caches) | Playwright, Puppeteer and uv | Three entries in `KnownCaches` |
-| 4 | [Claude Code](#claude-code) | Cleans up after itself, except for sessions of the desktop app | New cleaner, small gain |
-| 5 | [Gradle](#gradle) | Cleans up after itself after 30 days | Probably not worth a cleaner |
-| 6 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
+| 1 | [Node.js versions (nvm)](#nodejs-versions-nvm) | About 200 MB for each version, never deleted by nvm | New cleaner |
+| 2 | [Known caches](#known-caches) | Playwright, Puppeteer and uv | Three entries in `KnownCaches` |
+| 3 | [Claude Code](#claude-code) | Cleans up after itself, except for sessions of the desktop app | New cleaner, small gain |
+| 4 | [Gradle](#gradle) | Cleans up after itself after 30 days | Probably not worth a cleaner |
+| 5 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
 
 ## Rules for every cleaner
 
@@ -44,67 +43,6 @@ These come from `AppCleaner.h`, `AppCleaner.cpp` and the existing cleaners.
   README (both places that name the apps), to `site/index.html` and to `CLAUDE.md`, and add a
   changelog fragment.
 
-## Rust toolchains
-
-Suggested id `rustup`. A toolchain is one installed version of Rust. `rustup` never deletes one.
-
-### Folders
-
-| What | Where |
-|---|---|
-| Root | `~/.rustup` (`%USERPROFILE%\.rustup` on Windows), moved by `RUSTUP_HOME` |
-| Toolchains | `toolchains/<name>`, such as `stable-aarch64-apple-darwin` or `1.98.1-aarch64-apple-darwin` |
-| Settings | `settings.toml` |
-| Records | `update-hashes/<name>`, deleted by the tool with the toolchain |
-
-`settings.toml` in version 12:
-
-```toml
-version = "12"
-default_toolchain = "stable-aarch64-apple-darwin"
-profile = "default"
-
-[overrides]
-"/path/to/project" = "nightly-aarch64-apple-darwin"
-```
-
-### Deleting
-
-Run `rustup toolchain uninstall <name>`, because rustup keeps records of its own. Look for the program
-in `~/.cargo/bin/rustup`, then `/opt/homebrew/bin/rustup` and `/usr/local/bin/rustup`: an app started from
-the Dock does not have the shell's `PATH`. Set a time limit. Without the program, list the toolchains as
-`Kept` with that reason.
-
-Use the `toolId` `toolchain:<name>`. Before running the tool, check that the name matches
-`^[A-Za-z0-9][A-Za-z0-9._-]*$` and that `toolchains/<name>` exists, so that it can never be read as an
-option.
-
-### Verdicts
-
-| Toolchain | Verdict |
-|---|---|
-| `default_toolchain` | Kept |
-| Named in `[overrides]` for a folder that is not `Gone` | Kept |
-| A symbolic link (`rustup toolchain link`) | Not listed; `AppCleaners::scan` drops links |
-| `settings.toml` is missing or its `version` is not `12` | Keep all |
-| Any other | Choice |
-
-- The date of the last use is the access time of `toolchains/<name>/bin/rustc`
-  (`QFileInfo::lastRead`). A recent date within 30 days means `Kept`. Backup and search programs also
-  change this time, so an old date is good evidence and a recent one is not. On Windows, access times
-  can be off: use the date only when it is later than the file's modification time.
-- A project can name a toolchain in `rust-toolchain.toml` or `rust-toolchain`. The cleaner cannot know
-  every project, so say in the reason: "A project that asks for it makes rustup download it again."
-  That is the default since `RUSTUP_AUTO_INSTALL` is 1.
-- `RUSTUP_TOOLCHAIN` in a shell can also name one. It cannot be seen.
-
-`~/.rustup/downloads` and `~/.rustup/tmp` are normally empty. Ignore them.
-
-### Test
-
-A default, an override for an existing and for a deleted folder, an unknown settings version, a link,
-a name that starts with `-`, and a tool that fails.
-
 ## Node.js versions (nvm)
 
 Suggested id `nvm`. macOS and Linux only: nvm-windows is another program with another layout.
@@ -125,8 +63,9 @@ Suggested id `nvm`. macOS and Linux only: nvm-windows is another program with an
   name is an asterisk) holds the name of the newest LTS line. Follow aliases for at most 10 steps. A
   part of a version means the newest installed version that starts with it.
 - The default version is `Kept`. When the default cannot be worked out, keep every version.
-- A version whose `bin/node` was read within 30 days is `Kept`; see the note on access times
-  [above](#verdicts). nvm itself runs several versions when it lists them, so expect false recent
+- A version whose `bin/node` was read within 30 days (`QFileInfo::lastRead`) is `Kept`. macOS updates the
+  access time at each run. Backup and search programs also change it, so an old date is good evidence
+  and a recent one is not. nvm itself runs several versions when it lists them, so expect false recent
   dates.
 - Any other version is `Choice`. The reason must say that programs installed with `npm install -g` go
   with it, and that `.nvmrc` files can name it. List the global packages: the folders in
@@ -267,8 +206,6 @@ layout and `code.lock`.
 
 ## Sources
 
-- rustup: <https://rust-lang.github.io/rustup/overrides.html> and
-  <https://rust-lang.github.io/rustup/environment-variables.html>
 - nvm: <https://github.com/nvm-sh/nvm>, `README.md` and `nvm.sh`
 - Playwright: <https://playwright.dev/docs/browsers>
 - Puppeteer: <https://pptr.dev/guides/configuration>

@@ -1,0 +1,1 @@
+- **Add > Apps** also finds Rust toolchains on macOS. It lists the Rust versions that rustup installed and that were not used for 30 days, 1 to 2 GB each, for you to choose from. rustup deletes them for good and can download them again.
