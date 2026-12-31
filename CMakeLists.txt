@@ -86,6 +86,7 @@ qt_add_library(dac_core STATIC
     src/clean/DockerEngine.h src/clean/DockerEngine.cpp
     src/clean/FileLock.h
     src/clean/GradleCleaner.h src/clean/GradleCleaner.cpp
+    src/clean/NpxCleaner.h src/clean/NpxCleaner.cpp
     src/clean/KnownCaches.h src/clean/KnownCaches.cpp
     src/clean/Monitor.h src/clean/Monitor.cpp
     src/clean/MountPoints.h src/clean/MountPoints.cpp
