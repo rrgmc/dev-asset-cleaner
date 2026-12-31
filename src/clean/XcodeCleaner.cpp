@@ -32,6 +32,14 @@ QString dateText(const QDateTime &date)
     return QLocale().toString(date.toLocalTime().date(), QLocale::ShortFormat);
 }
 
+// The path as shown to the user, with ~ for the home folder.
+QString shownPath(const QString &path)
+{
+    const QString home = QDir::homePath() + QLatin1Char('/');
+    return QDir::toNativeSeparators(
+        path.startsWith(home) ? QStringLiteral("~/") + path.mid(home.size()) : path);
+}
+
 // The texts of the top-level keys of an XML property list. Empty for any other file, such as a
 // binary property list.
 QHash<QString, QString> readPlist(const QString &path)
@@ -68,7 +76,7 @@ void judgeProject(Finding &f, const QFileInfo &folder)
                        .arg(dateText(folder.lastModified()));
         return;
     }
-    const QString shown = QDir::toNativeSeparators(project);
+    const QString shown = shownPath(project);
     switch (AppCleaners::presence(project)) {
     case AppCleaners::Presence::Gone:
         f.verdict = Verdict::Unused;
@@ -90,7 +98,8 @@ void judgeProject(Finding &f, const QFileInfo &folder)
     }
     const bool recent = used.daysTo(QDateTime::currentDateTime()) <= XcodeCleaner::RecentDays;
     f.verdict = recent ? Verdict::Kept : Verdict::Choice;
-    f.reason = tr("The project exists. Last used on %1: %2").arg(dateText(used), shown);
+    f.reason = (recent ? tr("In use, last on %1: %2") : tr("Not used since %1: %2"))
+                   .arg(dateText(used), shown);
 }
 
 } // namespace

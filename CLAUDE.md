@@ -53,9 +53,10 @@ work in the main checkout's working tree, which stays on `master`.
 
 - `src/model`: `CleanerType` (rules and the built-in types), `Group`, `Folder`, `Store` (JSON
   persistence, debounced atomic saves). No widgets. A folder's `Folder::Kind` says what
-  cleaning deletes: everything in it (`Whole`), what its types match (`Matching`) or nothing
-  (`Watch`). The kind is chosen when the folder is added (Add > Folder, Add > Watch-only folder,
-  or Add > Matching folders through `DetectDialog`). `FolderDialog` changes a Whole folder to a
+  cleaning deletes: everything in it (`Whole`), what its types match (`Matching`), nothing (`Watch`) or
+  what an app no longer needs (`App`, with the cleaner's id in `Folder::app` and its enabled parts in
+  `Folder::parts`). The kind is chosen when the folder is added (Add > Folder, Add > Watch-only folder,
+  Add > Matching folders through `DetectDialog`, or Add > Apps through `AppsDialog`). `FolderDialog` changes a Whole folder to a
   Watch folder and back; a Matching folder keeps its kind and no other becomes one, so
   `DetectDialog` refuses the path of a folder of another kind. When a kind changes, `Monitor`
   drops the folder's result at once, stops its scan or cleaning and scans again.
@@ -77,6 +78,15 @@ work in the main checkout's working tree, which stays on `master`.
   `Monitor` (runs scans and cleans on a thread pool, keeps results, free space and warnings;
   reads the disks' free space on a thread of its own, one read at a time, as `QStorageInfo`
   can block on a network drive),
+  `AppCleaner` (one subclass per app, listed in `AppCleaners::all`; so far `XcodeCleaner`, for
+  derived data). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
+  `Unused` goes into `ScanResult::items`, so every Clean button deletes it; `Choice` only through
+  `Monitor::cleanChosen`; `Kept` never. `AppCleaners::scan` measures the findings and drops links
+  and paths outside the root. `AppCleaner::root(System)` says on which systems the app exists; the
+  sorting itself must build and be tested on every system, and code that needs one system's API goes
+  in its own file. A format it does not recognize is `Kept`, and `AppCleaners::presence` tells a
+  deleted path from one it cannot check, such as on a disk that is not connected. A new part is off in
+  the folders added before it,
   `KnownCaches` (tool caches offered in the Add menu), `SystemFolders` (the OS's trash and
   cache folders that are safe to empty, offered by `SystemFoldersDialog`; keep browser caches
   and broad folders such as `~/Library/Caches` out of it; `blockedReason` tells a trash that
@@ -107,6 +117,8 @@ work in the main checkout's working tree, which stays on `master`.
   Subfolders tab alone, with sizes and nothing to clean.
   For a Whole folder the Items tab's `ItemsView` is in summary mode: the space and the
   number of items in large type, without the list, which can hold thousands of items.
+  For an App folder the Items tab is a `FindingsView`, with a check box for each unused item and
+  each choice, and the dialog's Clean button cleans what is checked.
   `ItemsDialog` shows an `ItemsView` alone, for a subfolder or the confirmation box (Show
   items, offered only for a Matching folder). `DetectDialog` runs `Scanner::detect` in the background and returns the
   chosen types. The tray menu and tooltip are rebuilt from `Monitor::summaryChanged`.
@@ -154,6 +166,7 @@ work in the main checkout's working tree, which stays on `master`.
   `main.cpp` and `src/platform` belong only to the `dev-asset-cleaner` executable.
 - `tests`: `tst_store`, `tst_scanner` (builds folder trees in a temporary folder and cleans
   them), `tst_mainwindow`, which drives the window on the offscreen platform,
+  `tst_appcleaner`, which builds an app's data in a temporary folder and cleans it,
   `tst_updatenotifier`, which reads a local manifest through `DAC_UPDATE_URL`,
   `tst_windowplacement` and `tst_dialogscreens`, which place saved geometries and dialogs on
   made-up screens, and `tst_monitor`, which reads the disks through a reader that blocks

@@ -11,7 +11,10 @@
 
 namespace {
 constexpr int PathRole = Qt::UserRole + 1;
-constexpr int BytesRole = Qt::UserRole + 2;
+constexpr int VerdictRole = Qt::UserRole + 2;  // of a section
+
+// A longer Unused section starts closed, so that the user's choices are in view.
+constexpr int MaxOpenUnused = 8;
 
 constexpr int NameColumn = 0;
 constexpr int SizeColumn = 1;
@@ -26,6 +29,7 @@ FindingsView::FindingsView(QWidget *parent)
     m_summary->setWordWrap(true);
     m_tree->setHeaderLabels({tr("Item"), tr("Size"), tr("Why")});
     m_tree->setUniformRowHeights(true);
+    m_tree->setTextElideMode(Qt::ElideMiddle);  // the end of a path tells projects apart
     m_tree->header()->setStretchLastSection(true);
     ItemCheckStyle::apply(m_tree);
     connect(m_tree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem *item, int column) {
@@ -57,11 +61,18 @@ void FindingsView::setResult(const ScanResult &result)
         QString hint;
     };
     const QList<Section> sections{
-        {Verdict::Unused, tr("Unused"), tr("The Clean buttons delete these.")},
+        {Verdict::Unused, tr("Unused"), tr("The folder's Clean button deletes all of these.")},
         {Verdict::Choice, tr("Your choice"),
          tr("Probably not needed. These are deleted only when you check them here.")},
         {Verdict::Kept, tr("Kept"), tr("In use, or not understood. These are never deleted.")},
     };
+
+    // What the user opened or closed stays so in the next scan.
+    QHash<int, bool> open;
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+        const QTreeWidgetItem *top = m_tree->topLevelItem(i);
+        open.insert(top->data(NameColumn, VerdictRole).toInt(), top->isExpanded());
+    }
 
     m_filling = true;
     m_tree->clear();
@@ -81,7 +92,6 @@ void FindingsView::setResult(const ScanResult &result)
             row->setToolTip(NameColumn, QDir::toNativeSeparators(f.path));
             row->setToolTip(ReasonColumn, f.reason);
             row->setData(NameColumn, PathRole, f.path);
-            row->setData(NameColumn, BytesRole, f.bytes);
             if (checkable) {
                 const bool on = m_checked.value(f.path, f.verdict == Verdict::Unused);
                 row->setCheckState(NameColumn, on ? Qt::Checked : Qt::Unchecked);
@@ -102,8 +112,12 @@ void FindingsView::setResult(const ScanResult &result)
         bold.setBold(true);
         top->setFont(NameColumn, bold);
         top->setFont(SizeColumn, bold);
+        top->setData(NameColumn, VerdictRole, int(section.verdict));
         m_tree->addTopLevelItem(top);
-        top->setExpanded(checkable);
+        top->setExpanded(open.value(int(section.verdict),
+                                    section.verdict == Verdict::Choice
+                                        || (section.verdict == Verdict::Unused
+                                            && top->childCount() <= MaxOpenUnused)));
     }
     m_filling = false;
     m_tree->resizeColumnToContents(SizeColumn);
