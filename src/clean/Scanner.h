@@ -128,6 +128,9 @@ DetectResult detect(const QString &path, const QList<CleanerType> &types,
 // The size of a file, or of a folder and everything below it.
 qint64 treeSize(const QString &path, const CancelCheck &canceled = {});
 
+// The space on the disk that everything below a folder takes.
+qint64 diskSize(const QString &path, const CancelCheck &canceled = {});
+
 // Why cleaning `path` as a Whole folder is refused, or an empty string. It is refused on a
 // drive's root, the home folder and the folders above it. Matching folders are always safe.
 QString unsafeWholeReason(const QString &path);

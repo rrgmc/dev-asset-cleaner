@@ -1,5 +1,6 @@
 #include "AppCleaner.h"
 
+#include "ClaudeCleaner.h"
 #include "MountPoints.h"
 #include "XcodeCleaner.h"
 
@@ -21,8 +22,9 @@ namespace AppCleaners {
 
 const QList<const AppCleaner *> &all()
 {
+    static const ClaudeCleaner claude;
     static const XcodeCleaner xcode;
-    static const QList<const AppCleaner *> cleaners{&xcode};
+    static const QList<const AppCleaner *> cleaners{&claude, &xcode};
     return cleaners;
 }
 
@@ -83,7 +85,7 @@ ScanResult scan(const QString &appId, const QString &root, const QStringList &pa
             if (f.path != QDir::cleanPath(f.path) || !f.path.startsWith(below)
                 || info.isSymbolicLink() || info.isJunction())
                 continue;
-            f.bytes = Scanner::treeSize(f.path, canceled);
+            f.bytes = Scanner::diskSize(f.path, canceled);
             if (mounts.isAtOrBelow(f.path)) {
                 f.verdict = Verdict::Kept;
                 f.reason = tr("Another disk is mounted in it.");

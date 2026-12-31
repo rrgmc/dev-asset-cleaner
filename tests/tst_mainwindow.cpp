@@ -140,6 +140,10 @@ private slots:
         addProject(QStringLiteral("There"), m_dir->path().toUtf8());
         writeFile(derived + QStringLiteral("Unsure") + hash + QStringLiteral("/Build/out"), 3000);
 
+        const qint64 unsureBytes =
+            Scanner::diskSize(derived + QStringLiteral("Unsure") + hash);  // whole disk blocks
+        QVERIFY(unsureBytes > 0);
+
         const AppCleaner *xcode = AppCleaners::byId(QStringLiteral("xcode"));
         QVERIFY(xcode);
         const QString root = m_dir->filePath(QStringLiteral("Developer"));
@@ -148,7 +152,7 @@ private slots:
             AppsDialog dialog(m_store.get(), {{xcode, root}});
             QCOMPARE(dialog.chosen().size(), 1);
             QTreeWidgetItem *item = dialog.findChild<QTreeWidget *>()->topLevelItem(0);
-            QTRY_COMPARE(item->text(2), Format::bytes(3000));
+            QTRY_COMPARE(item->text(2), Format::bytes(unsureBytes));
         }
 
         Folder f;
@@ -165,7 +169,7 @@ private slots:
         QVERIFY(row.data(FolderModel::CanCleanRole).toBool());
         const QString types = row.data(FolderModel::TypesRole).toString();
         QVERIFY(types.startsWith(xcode->parts().first().name));
-        QVERIFY(types.contains(Format::bytes(3000)));
+        QVERIFY(types.contains(Format::bytes(unsureBytes)));
 
         // Once added, it cannot be added again.
         QVERIFY(AppsDialog(m_store.get(), {{xcode, root}}).chosen().isEmpty());
@@ -195,7 +199,7 @@ private slots:
         QVERIFY(!details.cleanButton()->isEnabled());
         findings->tree()->topLevelItem(1)->child(0)->setCheckState(0, Qt::Checked);
         QCOMPARE(findings->checkedPaths(), QStringList{unsure});
-        QCOMPARE(findings->checkedBytes(), 3000);
+        QCOMPARE(findings->checkedBytes(), unsureBytes);
         QVERIFY(details.cleanButton()->isEnabled());
 
         // The checks outlive a new scan.

@@ -286,8 +286,7 @@ ScanResult scanWholeSubfolder(const QString &path, const QString &name, const Ca
 ScanResult scanWatched(const QString &path, const CancelCheck &canceled)
 {
     return runScan(path, canceled, [&](ScanResult &result) {
-        forEachFile(path, canceled,
-                    [&result](const QFileInfo &e) { result.totalBytes += DiskSize::ofFile(e); });
+        result.totalBytes = diskSize(path, canceled);
     });
 }
 
@@ -300,6 +299,13 @@ qint64 treeSize(const QString &path, const CancelCheck &canceled)
         return info.size();
     qint64 total = 0;
     forEachFile(path, canceled, [&total](const QFileInfo &e) { total += e.size(); });
+    return total;
+}
+
+qint64 diskSize(const QString &path, const CancelCheck &canceled)
+{
+    qint64 total = 0;
+    forEachFile(path, canceled, [&total](const QFileInfo &e) { total += DiskSize::ofFile(e); });
     return total;
 }
 

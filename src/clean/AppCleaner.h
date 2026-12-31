@@ -58,7 +58,8 @@ bool anyFor(System system);
 QList<const AppCleaner *> installed();
 
 // Scans an App folder at `root`. The result's findings are everything the cleaner found, and its
-// items are only those with Verdict::Unused.
+// items are only those with Verdict::Unused. Sizes are the space taken on the disk, because
+// virtual machine disks are sparse: their file size can be many times that.
 ScanResult scan(const QString &appId, const QString &root, const QStringList &parts,
                 const CancelCheck &canceled = {});
 
