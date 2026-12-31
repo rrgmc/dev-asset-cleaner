@@ -1,0 +1,1 @@
+- The toolbar and the status bar show the size of all watch-only folders together, under **Watch only**.

@@ -174,7 +174,7 @@ work in the main checkout's working tree, which stays on `master`.
   each choice, and the dialog's Clean button cleans what is checked. A `Finding::notice`, such as
   that Claude is running with a profile, is shown once above the list. `FolderDelegate` tags the
   row of an App folder "app" (`AppRole`) and shows on its right the space to choose
-  (`ChoiceBytesRole`).
+  (`ChoiceBytesRole`), always in the second line: the first says only what the Clean button frees.
   `ItemsDialog` shows an `ItemsView` alone, for a subfolder or the confirmation box (Show
   items, offered only for a Matching folder). `DetectDialog` runs `Scanner::detect` in the background and returns the
   chosen types. The tray menu and tooltip are rebuilt from `Monitor::summaryChanged`.
@@ -187,7 +187,9 @@ work in the main checkout's working tree, which stays on `master`.
   `UsagePanel`, in the toolbar right of the buttons, paints the space to clean in every
   folder in coral, plus in the folders in the warnings when that differs (in the clean level's
   `Icons::severityTextColor`, or the text colour without a warning), and in the selected groups
-  when they are not all of them (in the text colour). `FreeSpaceDialog` (the Free space
+  when they are not all of them (in the text colour). Last comes the size of all Watch folders
+  (`Monitor::watchedBytes`), when there are any. In a narrow toolbar it leaves out its last columns
+  (`shownColumns`); without that, the toolbar hides the whole panel. `FreeSpaceDialog` (the Free space
   button) lists every disk that holds a monitored folder, with a check box that takes the disk
   out of the free space warning (`Settings::freeAlertOffDisks`); the status bar shows only the
   disks at a warning level, in the most serious level's colour. The UI shows only the

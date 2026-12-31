@@ -22,7 +22,7 @@ public:
     static QString buttonLabel();
     // The two lines on the right of a row: what cleaning frees, or the size of a folder that is only
     // watched, and the folder's state. The space that an app leaves to the user (ChoiceBytesRole) is
-    // in the first when nothing else is to clean, or else in the second while the state is empty.
+    // always in the second, while the state is empty, so that it never looks like space to clean.
     static QString headline(const QModelIndex &index);
     static QString secondLine(const QModelIndex &index);
     // The tag of an app (FolderModel::AppRole).

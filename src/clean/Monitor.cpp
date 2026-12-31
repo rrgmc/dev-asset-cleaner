@@ -284,6 +284,16 @@ qint64 Monitor::warningCleanableBytes() const
     return total;
 }
 
+std::optional<qint64> Monitor::watchedBytes() const
+{
+    std::optional<qint64> total;
+    for (const Folder &f : m_store->folders()) {
+        if (f.kind == Folder::Kind::Watch)
+            total = total.value_or(0) + result(f.id).totalBytes;
+    }
+    return total;
+}
+
 qint64 Monitor::measuredBytes(const Folder &folder) const
 {
     const ScanResult r = result(folder.id);

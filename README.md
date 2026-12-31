@@ -54,7 +54,8 @@ later, and the other way round, under **Kind** in the folder's settings.
 - **Whole folder:** everything inside is deleted, but the folder itself stays. The app refuses
   to do this to a drive's root, your home folder or any folder above it.
 - **Watch only:** nothing is ever deleted. The row shows the space the folder takes on the disk
-  and has no Clean button, and **Clean everything** leaves the folder alone.
+  and has no Clean button, and **Clean everything** leaves the folder alone. The toolbar shows the
+  size of all watch-only folders together. In a narrow window, only the status bar has room for it.
 - **App:** only what the app no longer needs is deleted, see [Apps](#apps).
 
 To keep a project untouched, add it to the folder's **excludes** in the folder's settings.
@@ -88,7 +89,7 @@ because cleaning never deletes the whole folder shown there:
 
 - **Unused:** nothing uses it any more. The Clean button deletes these.
 - **Your choice:** probably not needed, but the app cannot be sure. Double-click the row, check the
-  items you want to delete, and click **Clean** there. The row shows how much space these take.
+  items you want to delete, and click **Clean** there. The row shows how much space these take, below the space to clean.
 - **Kept:** in use, or not understood. These are never deleted.
 
 **Android emulators** (macOS): the snapshots of your virtual devices are your choice. The emulator saves
