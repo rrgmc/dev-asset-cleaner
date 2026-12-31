@@ -37,6 +37,19 @@ QString runtimesPart()
     return QStringLiteral("simulator-runtimes");
 }
 
+QString deviceSupportPart()
+{
+    return QStringLiteral("device-support");
+}
+
+QString archivesPart()
+{
+    return QStringLiteral("archives");
+}
+
+constexpr QDir::Filters Folders =
+    QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot | QDir::NoSymLinks;
+
 // Starts of a Finding::toolId; the rest is the id that simctl gives.
 const QLatin1String DeviceTool("device:");
 const QLatin1String RuntimeTool("runtime:");
@@ -49,6 +62,20 @@ QString simulatorsFolder(const QString &root)
 QString derivedDataFolder(const QString &root)
 {
     return root + QStringLiteral("/Xcode/DerivedData");
+}
+
+QString archivesFolder(const QString &root)
+{
+    return root + QStringLiteral("/Xcode/Archives");
+}
+
+// One folder for each kind of system, such as "iOS DeviceSupport".
+const QLatin1String DeviceSupportSuffix(" DeviceSupport");
+
+QFileInfoList deviceSupportFolders(const QString &root)
+{
+    return QDir(root + QStringLiteral("/Xcode"))
+        .entryInfoList({QLatin1Char('*') + DeviceSupportSuffix}, Folders, QDir::Name);
 }
 
 QString dateText(const QDateTime &date)
@@ -64,8 +91,25 @@ QString shownPath(const QString &path)
         path.startsWith(home) ? QStringLiteral("~/") + path.mid(home.size()) : path);
 }
 
-// The texts of the top-level keys of an XML property list. Empty for any other file, such as a
-// binary property list.
+// Reads the texts of a property list's <dict>, with `prefix` before each key, and those of the
+// dicts directly in it.
+void readDict(QXmlStreamReader &xml, const QString &prefix, QHash<QString, QString> &values)
+{
+    QString key;
+    while (xml.readNextStartElement()) {
+        if (xml.name() == QLatin1String("key"))
+            key = prefix + xml.readElementText();
+        else if (xml.name() == QLatin1String("string") || xml.name() == QLatin1String("date"))
+            values.insert(key, xml.readElementText());
+        else if (xml.name() == QLatin1String("dict") && prefix.isEmpty())
+            readDict(xml, key + QLatin1Char('/'), values);
+        else
+            xml.skipCurrentElement();
+    }
+}
+
+// The texts in an XML property list by key: those at the top level, and as "<key>/<inner key>" those
+// one level below. Empty for any other file, such as a binary property list.
 QHash<QString, QString> readPlist(const QString &path)
 {
     QFile file(path);
@@ -76,16 +120,7 @@ QHash<QString, QString> readPlist(const QString &path)
     if (!xml.readNextStartElement() || xml.name() != QLatin1String("plist")
         || !xml.readNextStartElement() || xml.name() != QLatin1String("dict"))
         return {};
-    QString key;
-    while (xml.readNextStartElement()) {
-        if (xml.name() == QLatin1String("key")) {
-            key = xml.readElementText();
-        } else if (xml.name() == QLatin1String("string") || xml.name() == QLatin1String("date")) {
-            values.insert(key, xml.readElementText());
-        } else {
-            xml.skipCurrentElement();
-        }
-    }
+    readDict(xml, {}, values);
     return xml.hasError() ? QHash<QString, QString>{} : values;
 }
 
@@ -124,6 +159,13 @@ void judgeProject(Finding &f, const QFileInfo &folder)
     f.verdict = recent ? Verdict::Kept : Verdict::Choice;
     f.reason = (recent ? tr("In use, last on %1: %2") : tr("Not used since %1: %2"))
                    .arg(dateText(used), shown);
+}
+
+// The date with this key in a property list, or else when the folder last changed.
+QDateTime dateIn(const QHash<QString, QString> &info, const QString &key, const QFileInfo &folder)
+{
+    const QDateTime date = QDateTime::fromString(info.value(key), Qt::ISODate);
+    return date.isValid() ? date : folder.lastModified();
 }
 
 // "iOS 27.0" for com.apple.CoreSimulator.SimRuntime.iOS-27-0.
@@ -190,7 +232,8 @@ QString XcodeCleaner::name() const
 QString XcodeCleaner::description() const
 {
     return tr("Finds the build data of projects that no longer exist. Data of projects, simulators "
-              "and simulator runtimes not used for a while are listed for you to choose from.");
+              "and simulator runtimes not used for a while are listed for you to choose from, and so "
+              "are device support files and archives.");
 }
 
 QList<AppCleaner::Part> XcodeCleaner::parts() const
@@ -201,7 +244,12 @@ QList<AppCleaner::Part> XcodeCleaner::parts() const
              tr("Simulated devices with the apps and data in them. Deleting one is for good.")},
             {runtimesPart(), tr("Simulator runtimes"),
              tr("The systems that simulators run. Deleting one is for good, but Xcode can download "
-                "it again.")}};
+                "it again.")},
+            {deviceSupportPart(), tr("Device support"),
+             tr("Debug symbols that Xcode copied from your devices, for each system version.")},
+            {archivesPart(), tr("Archives"),
+             tr("Apps as you sent them to the App Store or to testers. Their crash reports cannot be "
+                "read without them.")}};
 }
 
 QString XcodeCleaner::root(System system) const
@@ -212,7 +260,8 @@ QString XcodeCleaner::root(System system) const
 
 bool XcodeCleaner::hasData(const QString &root) const
 {
-    return QFileInfo(derivedDataFolder(root)).isDir() || QFileInfo(simulatorsFolder(root)).isDir();
+    return QFileInfo(derivedDataFolder(root)).isDir() || QFileInfo(simulatorsFolder(root)).isDir()
+           || QFileInfo(archivesFolder(root)).isDir() || !deviceSupportFolders(root).isEmpty();
 }
 
 QList<Finding> XcodeCleaner::find(const QString &root, const QStringList &parts,
@@ -221,10 +270,78 @@ QList<Finding> XcodeCleaner::find(const QString &root, const QStringList &parts,
     QList<Finding> findings;
     if (parts.contains(derivedDataPart()))
         findings += findDerivedData(root, canceled);
+    if (parts.contains(deviceSupportPart()))
+        findings += findDeviceSupport(root);
+    if (parts.contains(archivesPart()))
+        findings += findArchives(root);
     const bool devices = parts.contains(simulatorsPart());
     const bool runtimes = parts.contains(runtimesPart());
     if ((devices || runtimes) && !(canceled && canceled()))
         findings += findSimulators(root, devices, runtimes);
+    return findings;
+}
+
+QList<Finding> XcodeCleaner::findDeviceSupport(const QString &root) const
+{
+    QList<Finding> findings;
+    for (const QFileInfo &system : deviceSupportFolders(root)) {
+        const QString systemName = system.fileName().chopped(DeviceSupportSuffix.size());
+        for (const QFileInfo &folder :
+             QDir(system.filePath()).entryInfoList(Folders, QDir::Name)) {
+            const QHash<QString, QString> info =
+                readPlist(folder.filePath() + QStringLiteral("/Info.plist"));
+            const QDateTime copied = dateIn(info, QStringLiteral("DateCollected"), folder);
+            Finding f;
+            f.path = folder.filePath();
+            f.name = tr("%1 device support: %2").arg(systemName, folder.fileName());
+            // Xcode's lock files stay after the copy, so they do not tell whether it still runs.
+            const bool finished =
+                QFileInfo::exists(folder.filePath() + QStringLiteral("/.finalized"));
+            if (finished) {
+                f.verdict = Verdict::Choice;
+                f.reason = tr("Copied on %1. Xcode copies it again when you connect a device with "
+                              "this system version.")
+                               .arg(dateText(copied));
+            } else if (isRecent(folder.lastModified())) {
+                f.reason = tr("Xcode may still be copying it. Last changed on %1.")
+                               .arg(dateText(folder.lastModified()));
+            } else {
+                f.verdict = Verdict::Choice;
+                f.reason = tr("Xcode did not finish copying it. Last changed on %1.")
+                               .arg(dateText(folder.lastModified()));
+            }
+            findings.append(f);
+        }
+    }
+    return findings;
+}
+
+QList<Finding> XcodeCleaner::findArchives(const QString &root) const
+{
+    QList<Finding> findings;
+    // One folder for each day.
+    for (const QFileInfo &day : QDir(archivesFolder(root)).entryInfoList(Folders, QDir::Name)) {
+        for (const QFileInfo &folder : QDir(day.filePath())
+                                           .entryInfoList({QStringLiteral("*.xcarchive")}, Folders,
+                                                          QDir::Name)) {
+            const QHash<QString, QString> info =
+                readPlist(folder.filePath() + QStringLiteral("/Info.plist"));
+            QString name = info.value(QStringLiteral("Name"));
+            if (name.isEmpty())
+                name = folder.completeBaseName();
+            const QString version = info.value(
+                QStringLiteral("ApplicationProperties/CFBundleShortVersionString"));
+            Finding f;
+            f.path = folder.filePath();
+            f.name = version.isEmpty() ? tr("Archive: %1").arg(name)
+                                       : tr("Archive: %1 %2").arg(name, version);
+            f.verdict = Verdict::Choice;
+            f.reason = tr("Made on %1. Crash reports of this version cannot be read without it, and "
+                          "it cannot be made again exactly.")
+                           .arg(dateText(dateIn(info, QStringLiteral("CreationDate"), folder)));
+            findings.append(f);
+        }
+    }
     return findings;
 }
 
@@ -343,9 +460,7 @@ QList<Finding> XcodeCleaner::findDerivedData(const QString &root, const CancelCh
         QStringLiteral("SymbolCache.noindex"),  QStringLiteral("SDKExplicitPrecompiledModules"),
     };
     const QFileInfoList folders = QDir(derivedDataFolder(root))
-                                      .entryInfoList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot
-                                                         | QDir::NoSymLinks,
-                                                     QDir::Name);
+                                      .entryInfoList(Folders, QDir::Name);
     for (const QFileInfo &folder : folders) {
         if (canceled && canceled())
             break;
