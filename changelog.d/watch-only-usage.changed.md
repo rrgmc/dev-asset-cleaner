@@ -1,1 +1,0 @@
-- In the folder list, the space to choose from in an app is always below the space to clean, so the two no longer look alike. "Nothing to clean" is dimmed.
