@@ -1,5 +1,7 @@
 #include "ClaudeCleaner.h"
 
+#include "WebCaches.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -34,25 +36,6 @@ QFileInfoList profiles(const QString &root)
     for (const QFileInfo &folder : QDir(root).entryInfoList(Folders, QDir::Name)) {
         if (QFileInfo(folder.filePath() + QStringLiteral("/claude_desktop_config.json")).isFile())
             found.append(folder);
-    }
-    return found;
-}
-
-// The caches directly in a profile, or in one of its partitions.
-QStringList cachesIn(const QString &folder)
-{
-    static const QStringList names{
-        QStringLiteral("Cache"),           QStringLiteral("Cache.noindex"),
-        QStringLiteral("Code Cache"),      QStringLiteral("Code Cache.noindex"),
-        QStringLiteral("GPUCache"),        QStringLiteral("GPUPersistentCache"),
-        QStringLiteral("DawnGraphiteCache"), QStringLiteral("DawnWebGPUCache"),
-        QStringLiteral("GraphiteDawnCache"), QStringLiteral("Shared Dictionary"),
-    };
-    QStringList found;
-    for (const QString &name : names) {
-        const QDir cache(folder + QLatin1Char('/') + name);
-        if (cache.exists() && !cache.isEmpty(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot))
-            found.append(name);
     }
     return found;
 }
@@ -165,7 +148,7 @@ QList<Finding> ClaudeCleaner::find(const QString &root, const QStringList &parts
         QList<Finding> found;
         if (parts.contains(cachesPart())) {
             const auto addCaches = [&](const QString &folder, const QString &prefix) {
-                for (const QString &cache : cachesIn(folder)) {
+                for (const QString &cache : WebCaches::in(folder)) {
                     Finding f;
                     f.path = folder + QLatin1Char('/') + cache;
                     f.name = QStringLiteral("%1: %2%3").arg(profile.fileName(), prefix, cache);

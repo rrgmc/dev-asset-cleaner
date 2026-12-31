@@ -88,19 +88,24 @@ qt_add_library(dac_core STATIC
     src/clean/KnownCaches.h src/clean/KnownCaches.cpp
     src/clean/Monitor.h src/clean/Monitor.cpp
     src/clean/MountPoints.h src/clean/MountPoints.cpp
+    src/clean/ProcessAlive.h
     src/clean/Scanner.h src/clean/Scanner.cpp
     src/clean/SystemFolders.h src/clean/SystemFolders_p.h src/clean/SystemFolders.cpp
     src/clean/Simctl.h src/clean/Simctl.cpp
+    src/clean/VsCodeCleaner.h src/clean/VsCodeCleaner.cpp
+    src/clean/WebCaches.h src/clean/WebCaches.cpp
     src/clean/XcodeCleaner.h src/clean/XcodeCleaner.cpp
 )
 target_include_directories(dac_core PUBLIC src)
 target_link_libraries(dac_core PUBLIC Qt6::Gui Qt6::Concurrent Qt6::Network)
 if(WIN32)
-    target_sources(dac_core PRIVATE src/clean/DiskSize_win.cpp src/clean/SystemFolders_win.cpp)
+    target_sources(dac_core PRIVATE src/clean/DiskSize_win.cpp src/clean/ProcessAlive_win.cpp
+        src/clean/SystemFolders_win.cpp)
     # SystemFolders reads the user's security identifier for the Recycle Bin folders.
     target_link_libraries(dac_core PRIVATE advapi32)
 else()
-    target_sources(dac_core PRIVATE src/clean/DiskSize_unix.cpp src/clean/SystemFolders_unix.cpp)
+    target_sources(dac_core PRIVATE src/clean/DiskSize_unix.cpp src/clean/ProcessAlive_unix.cpp
+        src/clean/SystemFolders_unix.cpp)
 endif()
 if(APPLE)
     target_sources(dac_core PRIVATE src/clean/FileLock_mac.cpp src/clean/MountPoints_mac.cpp)

@@ -4,6 +4,7 @@
 #include "ClaudeCleaner.h"
 #include "DockerCleaner.h"
 #include "MountPoints.h"
+#include "VsCodeCleaner.h"
 #include "XcodeCleaner.h"
 
 #include <QCoreApplication>
@@ -61,8 +62,10 @@ const QList<const AppCleaner *> &all()
     static const AndroidCleaner android;
     static const ClaudeCleaner claude;
     static const DockerCleaner docker;
+    static const VsCodeCleaner vsCode;
     static const XcodeCleaner xcode;
-    static const QList<const AppCleaner *> cleaners{&android, &claude, &docker, &xcode};
+    static const QList<const AppCleaner *> cleaners{&android, &claude, &docker, &vsCode,
+                                                      &xcode};
     return cleaners;
 }
 
@@ -123,8 +126,21 @@ ScanResult scan(const AppCleaner &cleaner, const QString &root, const QStringLis
     if (!QFileInfo(root).isDir()) {
         result.error = tr("The folder does not exist.");
     } else {
-        const MountPoints mounts(root);
-        const QString below = root + QLatin1Char('/');
+        struct Place
+        {
+            QString below;
+            MountPoints mounts;
+        };
+        QList<Place> places;
+        for (const QString &folder : QStringList{root} + cleaner.otherFolders()) {
+            if (QFileInfo(folder).isDir())
+                places.append(Place{folder + QLatin1Char('/'), MountPoints(folder)});
+        }
+        const auto isInside = [&places](const QString &path) {
+            return std::any_of(places.cbegin(), places.cend(), [&path](const Place &place) {
+                return path.startsWith(place.below);
+            });
+        };
         const auto isPlain = [](const QString &path) {
             const QFileInfo info(path);
             return path == QDir::cleanPath(path) && !info.isSymbolicLink() && !info.isJunction();
@@ -140,19 +156,21 @@ ScanResult scan(const AppCleaner &cleaner, const QString &root, const QStringLis
                 result.findings.append(f);
                 continue;
             }
-            const bool inside = f.path.startsWith(below);
+            const bool inside = isInside(f.path);
             if (!isPlain(f.path) || (!inside && !byTool))
                 continue;
             if (inside)
                 f.bytes = Scanner::diskSize(f.path, canceled);
             if (byTool && f.verdict == Verdict::Unused)
                 f.verdict = Verdict::Choice;
-            if (mounts.isAtOrBelow(f.path)) {
+            if (std::any_of(places.cbegin(), places.cend(), [&f](const Place &place) {
+                    return place.mounts.isAtOrBelow(f.path);
+                })) {
                 f.verdict = Verdict::Kept;
                 f.reason = tr("Another disk is mounted in it.");
             }
             f.with.removeIf([&](const QString &path) {
-                return !isPlain(path) || !path.startsWith(below) || !QFileInfo(path).isFile();
+                return !isPlain(path) || !isInside(path) || !QFileInfo(path).isFile();
             });
             result.findings.append(f);
         }
