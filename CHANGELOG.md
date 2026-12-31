@@ -6,6 +6,23 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-31
+
+### Added
+
+- **Add > Apps** also finds Android emulators on macOS. It lists the snapshots of your virtual devices, which can take several GB each, and devices not used for 30 days, for you to choose from. What is left of deleted devices is cleaned, and running devices are kept.
+- Apps such as Xcode and Claude have the tag "app" in the folder list, so they are not mistaken for folders.
+- **Add > Apps** also finds Docker Desktop on macOS. It lists the build cache, images that no container uses and containers stopped more than 30 days ago, for you to choose from. Volumes are never deleted. Docker has to run.
+- The list of what cleaning deletes says at its top which Claude profiles are kept because Claude is running with them.
+
+### Changed
+
+- **Clean everything** and **Clean the selected groups** now list every item they would remove, each with a check box, so you can choose what goes. **Select all** and **Select none** check or uncheck the whole list.
+
+### Fixed
+
+- The dialog that shows what cleaning deletes says when a cleaning is running, and then what it did.
+
 ## [1.10.0] - 2026-12-31
 
 ### Added

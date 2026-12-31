@@ -1,1 +1,0 @@
-- Apps such as Xcode and Claude have the tag "app" in the folder list, so they are not mistaken for folders.

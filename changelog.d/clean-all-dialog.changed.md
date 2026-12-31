@@ -1,1 +1,0 @@
-- **Clean everything** and **Clean the selected groups** now list every item they would remove, each with a check box, so you can choose what goes. **Select all** and **Select none** check or uncheck the whole list.
