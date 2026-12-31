@@ -342,6 +342,38 @@ private slots:
     }
 
     // Simulators, for example, are deleted by their app's tool and never go to the trash.
+    void noticesAreShownOnceAboveTheFindings()
+    {
+        const auto finding = [](const QString &name, qint64 bytes, const QString &notice) {
+            Finding f;
+            f.path = QStringLiteral("/made up/") + name;
+            f.name = name;
+            f.bytes = bytes;
+            f.notice = notice;
+            return f;
+        };
+        const QString first = QStringLiteral("Running with A");
+        const QString second = QStringLiteral("Running with B");
+        ScanResult r;
+        r.valid = true;
+        r.finishedAt = QDateTime::currentDateTime();
+        r.findings = {finding(QStringLiteral("1"), 40, second),
+                      finding(QStringLiteral("2"), 30, first),
+                      finding(QStringLiteral("3"), 20, second),
+                      finding(QStringLiteral("4"), 10, {})};
+        FindingsView view;
+        view.setResult(r);
+        QVERIFY(!view.notice()->isHidden());
+        QCOMPARE(view.notice()->text(), first + QLatin1Char('\n') + second);
+
+        // The next scan finds nothing running.
+        for (Finding &f : r.findings)
+            f.notice.clear();
+        r.finishedAt = r.finishedAt.addSecs(1);
+        view.setResult(r);
+        QVERIFY(view.notice()->isHidden());
+    }
+
     void theQuestionSaysWhatCannotGoToTheTrash()
     {
         Settings settings = m_store->settings();
@@ -360,10 +392,10 @@ private slots:
         r.valid = true;
         r.finishedAt = QDateTime::currentDateTime().addSecs(1);
         r.findings = {{m_dir->filePath(QStringLiteral("file")), 1000, Verdict::Choice,
-                       QStringLiteral("File"), QStringLiteral("Why"), {}},
+                       QStringLiteral("File"), QStringLiteral("Why"), {}, {}},
                       {m_dir->filePath(QStringLiteral("tool")), 2000, Verdict::Choice,
                        QStringLiteral("Simulator"), QStringLiteral("Why"),
-                       QStringLiteral("device:made up")}};
+                       QStringLiteral("device:made up"), {}}};
         m_monitor->setResultForDisplay(f.id, r);
         m_window->setConfirmCleaning(true);
 

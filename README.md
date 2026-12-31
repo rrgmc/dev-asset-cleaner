@@ -88,7 +88,8 @@ Dev Asset Cleaner checks each item and says why it can go or must stay:
 **Claude** (macOS): the desktop app's web caches are unused, in every profile it finds, such as those of
 several accounts. The Cowork virtual machine is kept in a profile with Cowork sessions, and your choice
 in the others. Claude downloads it again when it needs it. Quit Claude first: everything in the profile
-of a running Claude is kept. Conversations, settings and Claude Code's history are never listed.
+of a running Claude is kept, and a line above the items names that profile. Conversations, settings and
+Claude Code's history are never listed.
 
 **Xcode** (macOS): the derived data of projects that no longer exist is unused. Projects not used for
 30 days, data that does not say which project it is for, and Xcode's shared caches are your choice. A
