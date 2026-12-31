@@ -1,5 +1,6 @@
 #include "AppCleaner.h"
 
+#include "AndroidCleaner.h"
 #include "ClaudeCleaner.h"
 #include "MountPoints.h"
 #include "XcodeCleaner.h"
@@ -17,6 +18,30 @@ QString tr(const char *text)
 {
     return QCoreApplication::translate("AppCleaner", text);
 }
+
+// Takes the size of a finding inside another one off the outer one, so that nothing counts twice.
+// Drops the inner one when the outer one can be deleted, as both cannot be the user's choice.
+void leaveOutNested(QList<Finding> &findings)
+{
+    QList<Finding> kept;
+    for (const Finding &inner : std::as_const(findings)) {
+        const auto outer = std::find_if(findings.begin(), findings.end(), [&](const Finding &f) {
+            return inner.path.startsWith(f.path + QLatin1Char('/'));
+        });
+        if (outer != findings.end() && outer->verdict != Verdict::Kept)
+            continue;
+        kept.append(inner);
+    }
+    for (Finding &outer : kept) {
+        qint64 nested = 0;
+        for (const Finding &f : std::as_const(kept)) {
+            if (f.path.startsWith(outer.path + QLatin1Char('/')))
+                nested += f.bytes;
+        }
+        outer.bytes = std::max<qint64>(0, outer.bytes - nested);
+    }
+    findings = kept;
+}
 } // namespace
 
 bool AppCleaner::removeByTool(const QString &, QString *error) const
@@ -30,9 +55,10 @@ namespace AppCleaners {
 
 const QList<const AppCleaner *> &all()
 {
+    static const AndroidCleaner android;
     static const ClaudeCleaner claude;
     static const XcodeCleaner xcode;
-    static const QList<const AppCleaner *> cleaners{&claude, &xcode};
+    static const QList<const AppCleaner *> cleaners{&android, &claude, &xcode};
     return cleaners;
 }
 
@@ -95,14 +121,16 @@ ScanResult scan(const AppCleaner &cleaner, const QString &root, const QStringLis
     } else {
         const MountPoints mounts(root);
         const QString below = root + QLatin1Char('/');
+        const auto isPlain = [](const QString &path) {
+            const QFileInfo info(path);
+            return path == QDir::cleanPath(path) && !info.isSymbolicLink() && !info.isJunction();
+        };
         for (Finding f : cleaner.find(root, parts, canceled)) {
             if (canceled && canceled())
                 break;
-            const QFileInfo info(f.path);
             const bool inside = f.path.startsWith(below);
             const bool byTool = !f.toolId.isEmpty();
-            if (f.path != QDir::cleanPath(f.path) || (!inside && !byTool) || info.isSymbolicLink()
-                || info.isJunction())
+            if (!isPlain(f.path) || (!inside && !byTool))
                 continue;
             if (inside)
                 f.bytes = Scanner::diskSize(f.path, canceled);
@@ -112,12 +140,18 @@ ScanResult scan(const AppCleaner &cleaner, const QString &root, const QStringLis
                 f.verdict = Verdict::Kept;
                 f.reason = tr("Another disk is mounted in it.");
             }
+            f.with.removeIf([&](const QString &path) {
+                return !isPlain(path) || !path.startsWith(below) || !QFileInfo(path).isFile();
+            });
+            result.findings.append(f);
+        }
+        leaveOutNested(result.findings);
+        for (const Finding &f : std::as_const(result.findings)) {
             result.totalBytes += f.bytes;
             if (f.verdict == Verdict::Unused) {
                 result.cleanableBytes += f.bytes;
-                result.items.append(ScanItem{f.path, f.bytes});
+                result.items.append(ScanItem{f.path, f.bytes, {}, f.with});
             }
-            result.findings.append(f);
         }
         std::sort(result.findings.begin(), result.findings.end(),
                   [](const Finding &a, const Finding &b) { return a.bytes > b.bytes; });
@@ -144,6 +178,17 @@ CleanResult clean(const AppCleaner &cleaner, const QList<ScanItem> &items, Clean
     for (const ScanItem &item : items)
         (item.toolId.isEmpty() ? files : byTool).append(item);
     CleanResult result = Scanner::clean(files, method, canceled);
+    // What belongs to an item that stayed has to stay, too.
+    QList<ScanItem> with;
+    for (const ScanItem &item : std::as_const(files)) {
+        if (item.with.isEmpty() || presence(item.path) != Presence::Gone)
+            continue;
+        for (const QString &path : item.with)
+            with.append(ScanItem{path, 0});
+    }
+    const CleanResult rest = Scanner::clean(with, method);
+    result.failures += rest.failures;
+    result.trashFailed |= rest.trashFailed;
     for (const ScanItem &item : std::as_const(byTool)) {
         if (canceled && canceled())
             break;

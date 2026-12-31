@@ -1,3 +1,4 @@
+#include "clean/AndroidCleaner.h"
 #include "clean/AppCleaner.h"
 #include "clean/ClaudeCleaner.h"
 #include "clean/Monitor.h"
@@ -27,6 +28,7 @@ namespace {
 const QString Hash = QStringLiteral("-abcdefghijklmnopqrstuvwxyzab");  // 28 letters
 const QStringList DerivedData{QStringLiteral("derived-data")};
 const QStringList Simulators{QStringLiteral("simulators"), QStringLiteral("simulator-runtimes")};
+const QStringList Emulators{QStringLiteral("snapshots"), QStringLiteral("devices")};
 const QString Runtime = QStringLiteral("com.apple.CoreSimulator.SimRuntime.");
 
 // The id of made-up simulator or runtime number `n`.
@@ -84,9 +86,33 @@ struct FakeSimctl
                                              {"lastUsedAt", lastUsed}});
     }
 };
+
+// Finds a folder and one inside it.
+class NestedCleaner : public AppCleaner
+{
+public:
+    Verdict outer = Verdict::Kept;
+
+    QString id() const override { return QStringLiteral("nested"); }
+    QString name() const override { return id(); }
+    QString description() const override { return id(); }
+    QList<Part> parts() const override { return {}; }
+    QString root(System) const override { return {}; }
+    bool hasData(const QString &) const override { return true; }
+    QList<Finding> find(const QString &root, const QStringList &, const CancelCheck &) const override
+    {
+        Finding whole;
+        whole.path = root + QStringLiteral("/Xcode");
+        whole.verdict = outer;
+        Finding inner;
+        inner.path = whole.path + QStringLiteral("/DerivedData");
+        inner.verdict = Verdict::Choice;
+        return {whole, inner};
+    }
+};
 } // namespace
 
-// Builds an Xcode data folder in a temporary folder and cleans it.
+// Builds the data of apps in a temporary folder and cleans it.
 class TestAppCleaner : public QObject
 {
     Q_OBJECT
@@ -332,6 +358,142 @@ private slots:
         }
     }
 
+    void androidDevicesAreSorted()
+    {
+        addDevices();
+        const AndroidCleaner cleaner([](const QString &) { return FileLock::State::Free; });
+        QVERIFY(cleaner.hasData(avd()));
+        QVERIFY(!cleaner.hasData(path("src")));
+        const ScanResult r = AppCleaners::scan(cleaner, avd(), Emulators);
+        const QHash<QString, Verdict> expected{
+            {"Device: My phone", Verdict::Kept},
+            {"Quick boot: My phone", Verdict::Choice},
+            {"Snapshot: My phone, before", Verdict::Choice},
+            {"Device: Old", Verdict::Choice},  // with its snapshot, which is not listed
+            {"Device: New", Verdict::Kept},    // never started
+            {"Device: Moved", Verdict::Choice},
+            {"Leftover: Orphan.avd", Verdict::Unused},
+            {"Leftover: Fresh.avd", Verdict::Choice},
+            {"Leftover: Gone.ini", Verdict::Unused},
+        };
+        QCOMPARE(verdicts(r.findings), expected);
+        QCOMPARE(r.items.size(), 2);
+        qint64 sum = 0;
+        for (const Finding &f : r.findings) {
+            QVERIFY2(!f.reason.isEmpty(), qPrintable(f.name));
+            sum += f.bytes;
+            // Its snapshots have rows of their own, so its size leaves them out.
+            if (f.name == "Device: My phone")
+                QVERIFY(f.bytes < Scanner::diskSize(f.path));
+        }
+        QCOMPARE(r.totalBytes, sum);
+
+        // Without the devices, every device has its snapshots listed.
+        const QHash<QString, Verdict> snapshots{
+            {"Quick boot: My phone", Verdict::Choice},
+            {"Snapshot: My phone, before", Verdict::Choice},
+            {"Quick boot: Old", Verdict::Choice},
+        };
+        QCOMPARE(verdicts(cleaner.find(avd(), {"snapshots"}, {})), snapshots);
+        QVERIFY(cleaner.find(avd(), {"later"}, {}).isEmpty());
+    }
+
+    void aRunningAndroidDeviceIsKept()
+    {
+        addDevices();
+        for (FileLock::State state : {FileLock::State::Held, FileLock::State::Unknown}) {
+            const AndroidCleaner cleaner([state](const QString &) { return state; });
+            for (const QStringList &parts : {Emulators, QStringList{"snapshots"}}) {
+                for (const Finding &f : cleaner.find(avd(), parts, {})) {
+                    // Those that never ran have no lock file, and the .ini file has no device.
+                    const bool noLock = f.name.contains("Moved") || f.name.contains("Fresh")
+                                        || f.name.contains("Gone");
+                    QVERIFY2(noLock || f.verdict == Verdict::Kept, qPrintable(f.name));
+                }
+            }
+        }
+        // One that ran but has no lock file is not understood.
+        QVERIFY(QFile::remove(avd("Old.avd/multiinstance.lock")));
+        const AndroidCleaner cleaner([](const QString &) { return FileLock::State::Free; });
+        QCOMPARE(verdicts(cleaner.find(avd(), Emulators, {})).value("Device: Old"), Verdict::Kept);
+    }
+
+    void androidLeftoversNeedEveryDeviceToBeKnown()
+    {
+        addDevices();
+        const AndroidCleaner cleaner([](const QString &) { return FileLock::State::Free; });
+        const QList<QByteArray> unclear{"", "target=android-37.0\n", "path=/caf\xe9/x.avd\n",
+                                        "avd.ini.encoding=ISO-8859-1\npath=/x.avd\n"};
+        for (const QByteArray &content : unclear) {
+            writeFile(avd("Odd.ini"), content);
+            const QHash<QString, Verdict> found = verdicts(cleaner.find(avd(), Emulators, {}));
+            QCOMPARE(found.value("Odd.ini"), Verdict::Kept);
+            QCOMPARE(found.value("Leftover: Orphan.avd"), Verdict::Kept);
+        }
+#ifdef Q_OS_MACOS
+        // A device on a disk that is not connected.
+        writeFile(avd("Odd.ini"), "path=/Volumes/dac no such disk/Odd.avd\n");
+        QCOMPARE(verdicts(cleaner.find(avd(), Emulators, {})).value("Odd.ini"), Verdict::Kept);
+#endif
+    }
+
+    void anAndroidDeviceGoesWithItsIniFile()
+    {
+        addDevices();
+        const AndroidCleaner cleaner([](const QString &) { return FileLock::State::Free; });
+        const auto chosen = [&](const QStringList &names) {
+            QList<ScanItem> items;
+            for (const Finding &f : AppCleaners::scan(cleaner, avd(), Emulators).findings) {
+                if (names.contains(f.name))
+                    items.append(ScanItem{f.path, f.bytes, f.toolId, f.with});
+            }
+            return items;
+        };
+        const QList<ScanItem> items =
+            chosen({"Device: Old", "Quick boot: My phone", "Leftover: Orphan.avd"});
+        QCOMPARE(items.size(), 3);
+        for (const ScanItem &item : items) {
+            const bool device = item.path == avd("Old.avd");
+            QCOMPARE(item.with, device ? QStringList{avd("Old.ini")} : QStringList{});
+        }
+        const CleanResult c = AppCleaners::clean(cleaner, items, CleanMethod::Delete);
+        QVERIFY2(c.failures.isEmpty(), qPrintable(c.failures.join('\n')));
+        QVERIFY(!QFile::exists(avd("Old.avd")));
+        QVERIFY(!QFile::exists(avd("Old.ini")));
+        QVERIFY(!QFile::exists(avd("Orphan.avd")));
+        QVERIFY(!QFile::exists(avd("Phone.avd/snapshots/default_boot")));
+        QVERIFY(QFile::exists(avd("Phone.avd/snapshots/before")));
+        QVERIFY(QFile::exists(avd("Phone.avd/userdata-qemu.img.qcow2")));
+        QVERIFY(QFile::exists(avd("Phone.ini")));
+
+#ifndef Q_OS_WIN
+        // A device that cannot be deleted keeps its .ini file.
+        const QList<ScanItem> stuck = chosen({"Device: Moved"});
+        QCOMPARE(stuck.size(), 1);
+        QCOMPARE(stuck.first().with, QStringList{avd("Moved.ini")});
+        QVERIFY(QFile::setPermissions(avd(), QFile::ReadOwner | QFile::ExeOwner));
+        const CleanResult failed = AppCleaners::clean(cleaner, stuck, CleanMethod::Delete);
+        QVERIFY(QFile::setPermissions(avd(), QFile::ReadOwner | QFile::WriteOwner
+                                                 | QFile::ExeOwner));
+        QVERIFY(!failed.failures.isEmpty());
+        QVERIFY(QFile::exists(avd("Moved.ini")));
+#endif
+    }
+
+    void aFindingInsideOneThatGoesIsLeftOut()
+    {
+        // Verdict of the outer finding, and whether the inner one is listed.
+        for (const auto &[verdict, listed] : {std::pair{Verdict::Kept, true},
+                                              std::pair{Verdict::Choice, false},
+                                              std::pair{Verdict::Unused, false}}) {
+            NestedCleaner cleaner;
+            cleaner.outer = verdict;
+            const ScanResult r = AppCleaners::scan(cleaner, root(), {});
+            QCOMPARE(r.findings.size(), listed ? 2 : 1);
+            QCOMPARE(r.totalBytes, Scanner::diskSize(root() + "/Xcode"));
+        }
+    }
+
     void fileLocksAreSeen()
     {
         QCOMPARE(FileLock::state(path("no such file")), FileLock::State::Unknown);
@@ -388,6 +550,10 @@ private slots:
 private:
     QString path(const QString &relative) const { return m_dir->filePath(relative); }
     QString root() const { return path("Developer"); }
+    QString avd(const QString &relative = {}) const
+    {
+        return path("android/avd") + (relative.isEmpty() ? QString() : '/' + relative);
+    }
     QString derived(const QString &relative) const
     {
         return root() + QStringLiteral("/Xcode/DerivedData/") + relative;
@@ -441,6 +607,52 @@ private:
         simctl.addRuntime("tvOS-26-0", 14, daysAgo(90), "Deleting");
         simctl.addRuntime("xrOS-26-0", 15, daysAgo(90), "Ready", false);
         return [&simctl](const QStringList &arguments) { return simctl.run(arguments); };
+    }
+
+    // A virtual device, last used so many days ago.
+    void addDevice(const QString &name, int daysAgo, bool started, const QByteArray &config = {})
+    {
+        const QString folder = avd(name + ".avd/");
+        QStringList files{"config.ini"};
+        writeFile(folder + "config.ini", "avd.ini.encoding=UTF-8\n" + config);
+        if (started) {
+            files += {"hardware-qemu.ini", "userdata-qemu.img.qcow2"};
+            writeFile(folder + "hardware-qemu.ini", "x");
+            writeFile(folder + "userdata-qemu.img.qcow2", QByteArray(9000, 'x'));
+            writeFile(folder + "multiinstance.lock", {});
+        }
+        for (const QString &file : std::as_const(files)) {
+            QFile f(folder + file);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.setFileTime(QDateTime::currentDateTime().addDays(-daysAgo),
+                                  QFileDevice::FileModificationTime));
+        }
+    }
+
+    void addIni(const QString &name, const QString &folder, const QString &relative)
+    {
+        writeFile(avd(name + ".ini"), "avd.ini.encoding=UTF-8\npath=" + folder.toUtf8()
+                                          + "\npath.rel=" + relative.toUtf8() + "\n");
+    }
+
+    void addDevices()
+    {
+        addDevice("Phone", 3, true, "avd.ini.displayname = My phone\n");
+        addIni("Phone", avd("Phone.avd"), "avd/Phone.avd");
+        writeFile(avd("Phone.avd/snapshots/default_boot/ram.bin"), QByteArray(20000, 'x'));
+        writeFile(avd("Phone.avd/snapshots/before/ram.bin"), QByteArray(20000, 'x'));
+        writeFile(avd("Phone.avd/snapshots/failed/snapshot.pb"), "x");  // saved nothing
+        addDevice("Old", 90, true);
+        addIni("Old", avd("Old.avd"), "avd/Old.avd");
+        writeFile(avd("Old.avd/snapshots/default_boot/ram.bin"), "x");
+        addDevice("New", 3, false);
+        addIni("New", avd("New.avd"), "avd/New.avd");
+        // Found only by its relative path, as after a move of the whole folder.
+        addDevice("Moved", 90, false);
+        addIni("Moved", path("before the move/Moved.avd"), "avd/Moved.avd");
+        addDevice("Orphan", 90, true);
+        addDevice("Fresh", 3, false);
+        addIni("Gone", avd("Gone.avd"), "avd/Gone.avd");
     }
 
     void addProfile(const QString &name, bool sessions)

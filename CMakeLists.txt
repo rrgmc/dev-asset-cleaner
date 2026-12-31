@@ -78,6 +78,7 @@ qt_add_library(dac_core STATIC
     src/model/Group.h
     src/model/Store.h src/model/Store.cpp
     src/model/TestMode.h src/model/TestMode.cpp
+    src/clean/AndroidCleaner.h src/clean/AndroidCleaner.cpp
     src/clean/AppCleaner.h src/clean/AppCleaner.cpp
     src/clean/ClaudeCleaner.h src/clean/ClaudeCleaner.cpp
     src/clean/DiskSize.h
