@@ -14,8 +14,7 @@ was checked on Windows or Linux: paths for them come from documentation.
 | Order | App | Why | Work |
 |---|---|---|---|
 | 1 | [Claude Code](#claude-code) | Cleans up after itself, except for sessions of the desktop app | New cleaner, small gain |
-| 2 | [Gradle](#gradle) | Cleans up after itself after 30 days | Probably not worth a cleaner |
-| 3 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
+| 2 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
 
 ## Rules for every cleaner
 
@@ -83,34 +82,6 @@ Claude Code cleans up after itself, so the gain is small:
 `skills`, `agents`, `commands`, `hooks`, `CLAUDE.md`, `history.jsonl` and `~/.claude.json`. For a whole
 project there is the command `claude purge`, which also has a dry run.
 
-## Gradle
-
-Gradle's user folder is `~/.gradle` (moved by `GRADLE_USER_HOME`). The Add menu already offers
-`~/.gradle/caches`. Gradle cleans the folder once a day, when a daemon (its background process) stops:
-
-| What | Deleted by Gradle after |
-|---|---|
-| `caches/<version>` and `wrapper/dists/gradle-<version>-*` of a version not used | 30 days (7 for snapshots) |
-| Downloaded dependencies in `caches/modules-2` | 30 days without use |
-| Files made locally, such as transforms, and `caches/build-cache-1` | 7 days without use |
-| Logs in `daemon/<version>` | 14 days |
-| `jdks` | Never |
-
-So a cleaner would find only these:
-
-- `jdks/<vendor>-<version>-<system>`, a JDK that Gradle downloaded, with a file `.ready` or
-  `provisioned.ok`. `Choice`: Gradle downloads it again when a project asks for it.
-- An archive `jdks/*.tar.gz` or `*.zip` beside an unpacked JDK. `Unused`, with its `.lock` file in
-  `Finding::with`.
-- `caches/<version>` without a matching folder in `wrapper/dists`. `Choice`, because a Gradle installed
-  another way, such as by Homebrew, uses the same folder.
-
-Is it running? A daemon's process has `GradleDaemon` in its command line. `daemon/<version>/registry.bin`
-lists daemons in a binary format; do not read it. **Not checked:** whether a daemon holds a lock on
-`caches/modules-2/modules-2.lock` for as long as it runs, which `FileLock` could then read.
-
-A user who turned Gradle's own cleanup off, with an init script in `~/.gradle/init.d`, gains more.
-
 ## JetBrains IDEs
 
 | What | macOS | Windows | Linux |
@@ -143,6 +114,5 @@ layout and `code.lock`.
 
 - Claude Code: <https://code.claude.com/docs/en/claude-directory>,
   <https://code.claude.com/docs/en/settings-reference> and <https://code.claude.com/docs/en/setup>
-- Gradle: <https://docs.gradle.org/current/userguide/directory_layout.html>
 - JetBrains:
   <https://www.jetbrains.com/help/idea/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html>

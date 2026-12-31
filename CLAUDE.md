@@ -81,7 +81,7 @@ work in the main checkout's working tree, which stays on `master`.
   `AppCleaner` (one subclass per app, listed in `AppCleaners::all`: `XcodeCleaner`, for
   derived data, simulators, simulator runtimes, device support files and archives, `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs,
   `AndroidCleaner`, for the Android emulator's snapshots and virtual devices, `DockerCleaner`, for
-  Docker Desktop's build cache, images and containers, `NvmCleaner`, for Node.js versions, `RustupCleaner`, for Rust toolchains, and `VsCodeCleaner`, for VS Code's caches,
+  Docker Desktop's build cache, images and containers, `GradleCleaner`, for Gradle's JDKs and versions, `NvmCleaner`, for Node.js versions, `RustupCleaner`, for Rust toolchains, and `VsCodeCleaner`, for VS Code's caches,
   project storage and extension leftovers). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
   `Unused` goes into `ScanResult::items`, so every Clean button deletes it; `Choice` only through
   `Monitor::cleanChosen`; `Kept` never. `AppCleaners::scan` measures the findings and drops links
@@ -109,6 +109,13 @@ work in the main checkout's working tree, which stays on `master`.
   are inside Docker's disk image, so they have `Finding::isFile` off: `path` is a name, and the cleaner
   gives the size. It never uses the engine's `force` and never deletes a volume. Its root is `~/.docker`,
   because macOS protects `~/Library/Containers`.
+  `GradleCleaner` keeps a Gradle version unless `FileLock` says that nothing holds its
+  `caches/<version>/fileHashes/fileHashes.lock`, or there is no such file. A daemon holds it also while
+  idle, but can let go when another one asks, so what was used within 30 days is kept, too; the file's
+  date is the version's last use. That a version is not in `wrapper/dists` does not make it unused: a
+  Gradle from Homebrew has only the caches. The cleaner leaves out what the versions share, such as
+  `caches/modules-2`, which `KnownCaches` offers with the rest of `~/.gradle/caches`. It is macOS only
+  until the locks and dates have been checked elsewhere.
   `NvmCleaner` deletes a version's folder itself, because `nvm uninstall` is a shell function. It follows
   nvm's aliases to the default version, and keeps every version when it cannot. The user's aliases that
   name exactly a deleted version go with it; those in `alias/lts` are nvm's own list and stay.
