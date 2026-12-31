@@ -1,3 +1,4 @@
+#include "clean/KnownCaches.h"
 #include "clean/Monitor.h"
 #include "model/Store.h"
 #include "ui/CleanAllDialog.h"
@@ -463,6 +464,105 @@ private slots:
         QVERIFY(questions.at(1).text.contains(forGood) && questions.at(1).hint.isEmpty());
         QVERIFY(!questions.at(2).text.contains(forGood));
         QVERIFY(questions.at(2).hint.contains(Format::bytes(2000)));
+    }
+
+    void toolCachesSayWhatToKnow()
+    {
+        const QList<QByteArray> variables{"PLAYWRIGHT_BROWSERS_PATH", "PUPPETEER_CACHE_DIR",
+                                          "UV_CACHE_DIR", "GOMODCACHE"};
+        QList<std::pair<QByteArray, QByteArray>> before;
+        for (const QByteArray &variable : variables) {
+            if (qEnvironmentVariableIsSet(variable.constData()))
+                before.append({variable, qgetenv(variable.constData())});
+        }
+        const auto restore = qScopeGuard([&] {
+            for (const QByteArray &variable : variables)
+                qunsetenv(variable.constData());
+            for (const auto &[variable, value] : before)
+                qputenv(variable.constData(), value);
+        });
+        const auto pathOf = [](const QString &name) {
+            for (const KnownCache &cache : KnownCaches::find()) {
+                if (cache.name == name)
+                    return cache.path;
+            }
+            return QString();
+        };
+        for (const QByteArray &variable : variables) {
+            const QString folder = QDir::cleanPath(m_dir->filePath(QString::fromLatin1(variable)));
+            writeFile(folder + QStringLiteral("/file"), 100);
+            qputenv(variable.constData(), QDir::toNativeSeparators(folder).toLocal8Bit());
+        }
+        const QString uv = QDir::cleanPath(m_dir->filePath(QStringLiteral("UV_CACHE_DIR")));
+        const QString go = QDir::cleanPath(m_dir->filePath(QStringLiteral("GOMODCACHE")));
+        QCOMPARE(pathOf(QStringLiteral("uv cache")), uv);
+        QCOMPARE(pathOf(QStringLiteral("Go module cache")), go);
+        QVERIFY(pathOf(QStringLiteral("Playwright browsers")).endsWith("/PLAYWRIGHT_BROWSERS_PATH"));
+        QVERIFY(pathOf(QStringLiteral("Puppeteer browsers")).endsWith("/PUPPETEER_CACHE_DIR"));
+        QVERIFY(KnownCaches::note(uv).contains(QStringLiteral("uvx")));
+        QVERIFY(KnownCaches::note(go).isEmpty());
+        QVERIFY(KnownCaches::note(m_dir->path()).isEmpty());
+
+        // With the value 0 the browsers are in the projects, whatever folder the app runs in.
+        const QString current = QDir::currentPath();
+        writeFile(m_dir->filePath(QStringLiteral("0/file")), 100);
+        QVERIFY(QDir::setCurrent(m_dir->path()));
+        qputenv("PLAYWRIGHT_BROWSERS_PATH", "0");
+        const QString playwright = pathOf(QStringLiteral("Playwright browsers"));
+        QVERIFY(QDir::setCurrent(current));
+        QVERIFY(playwright != QStringLiteral("0"));
+
+        // Adding one with a note asks first, and one without does not.
+        QMenu *menu = nullptr;
+        for (QMenu *m : m_window->findChildren<QMenu *>()) {
+            if (m->title() == QStringLiteral("Add a &tool cache"))
+                menu = m;
+        }
+        QVERIFY(menu);
+        const auto add = [&](const QString &name, bool accept) {
+            QString note;
+            QTimer::singleShot(0, this, [&] {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                    note = box->informativeText();
+                    if (accept)
+                        box->defaultButton()->click();
+                    else
+                        box->reject();
+                }
+            });
+            emit menu->aboutToShow();
+            for (QAction *action : menu->actions()) {
+                if (action->text().startsWith(name)) {
+                    action->trigger();
+                    break;
+                }
+            }
+            QCoreApplication::processEvents();
+            return note;
+        };
+        const QString uvName = QStringLiteral("uv cache");
+        QCOMPARE(add(uvName, false), KnownCaches::note(uv));
+        QVERIFY(!m_store->folderWithPath(uv));
+        QCOMPARE(add(uvName, true), KnownCaches::note(uv));
+        QVERIFY(m_store->folderWithPath(uv));
+        QCOMPARE(add(QStringLiteral("Go module cache"), true), QString());
+        QVERIFY(m_store->folderWithPath(go));
+
+        // The question before cleaning says it again.
+        const QUuid id = m_store->folderWithPath(uv)->id;
+        QTRY_VERIFY(!m_monitor->isBusy());
+        QCOMPARE(m_monitor->result(id).cleanableBytes, 100);
+        m_window->setConfirmCleaning(true);
+        QString hint;
+        QTimer::singleShot(0, this, [&] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                hint = box->informativeText();
+                box->reject();
+            }
+        });
+        emit m_list->cleanRequested(id);
+        QCOMPARE(hint, KnownCaches::note(uv));
+        QVERIFY(QFileInfo::exists(uv + QStringLiteral("/file")));
     }
 
     void subfolderDialogCleansOneSubfolder()

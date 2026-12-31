@@ -18,6 +18,7 @@ class FolderListView;
 class FolderModel;
 class GroupListView;
 class GroupModel;
+struct KnownCache;
 class Monitor;
 class QLabel;
 class QLineEdit;
@@ -112,6 +113,8 @@ private:
     void addApps();
     // Appends the tool caches found on this computer.
     void fillAddMenu(QMenu *menu);
+    // Adds the folder of a tool cache, after a question when there is something to know about it.
+    void addCache(const KnownCache &cache);
     void editFolder(const QUuid &id);
     void removeFolder();
     void rescanFolder();
