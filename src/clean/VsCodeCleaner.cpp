@@ -82,17 +82,23 @@ void judgeProject(Finding &f)
     const QJsonObject info = readJson(f.path + QStringLiteral("/workspace.json")).object();
     // One key: the project's folder, or the file of a workspace with several folders.
     const QString key = info.size() == 1 ? info.constBegin().key() : QString();
-    const QUrl url(info.value(key).toString(), QUrl::StrictMode);
-    if ((key != QLatin1String("folder") && key != QLatin1String("workspace")) || !url.isValid()
-        || url.scheme().isEmpty()) {
+    const QString address = info.value(key).toString();
+    const qsizetype colon = address.indexOf(QLatin1Char(':'));
+    if ((key != QLatin1String("folder") && key != QLatin1String("workspace")) || colon <= 0) {
         f.reason = tr("Not recognized.");
         return;
     }
+    // Not through QUrl, which refuses remote addresses such as vscode-remote://ssh-remote%2Bhost/x.
+    const QString path = QUrl::fromPercentEncoding(address.mid(colon + 1).toUtf8());
+    f.name = tr("Project: %1").arg(QFileInfo(QDir::cleanPath(path)).fileName());
+    const QUrl url(address, QUrl::StrictMode);
     const QString project = url.toLocalFile();
-    f.name = tr("Project: %1").arg(QFileInfo(QDir::cleanPath(url.path())).fileName());
-    if (!url.isLocalFile() || !url.host().isEmpty() || url.hasQuery() || url.hasFragment()
-        || project.isEmpty()) {
+    if (address.left(colon) != QLatin1String("file") || !url.host().isEmpty()) {
         f.reason = tr("The project is on another computer.");
+        return;
+    }
+    if (!url.isValid() || url.hasQuery() || url.hasFragment() || project.isEmpty()) {
+        f.reason = tr("Not recognized.");
         return;
     }
     const QString shown = QDir::toNativeSeparators(project);
