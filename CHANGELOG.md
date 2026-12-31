@@ -6,6 +6,23 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-31
+
+### Added
+
+- **Add > Apps** also finds Gradle on macOS. It cleans the archives of JDKs that Gradle downloaded and installed more than 30 days ago. JDKs and Gradle versions that were not used for 30 days are listed for you to choose from. A running version is kept, and so are the downloaded dependencies of your projects.
+- **Add > Apps** also finds npx on macOS. It cleans the packages that `npx` downloaded and that were not used for 30 days. A package that is running, such as an MCP server, is kept.
+- In the folder list, click the tag beside a folder's name to take the folder out of the warnings or put it back. Point at a row to see the tag **in warnings**. **Folder > Include in warnings** and the right-click menu do the same.
+- The toolbar and the status bar show the size of all watch-only folders together, under **Watch only**.
+
+### Changed
+
+- In the folder list, the space to choose from in an app is always below the space to clean, so the two no longer look alike. "Nothing to clean" is dimmed.
+
+### Fixed
+
+- In a narrow window, the toolbar leaves out its last sizes instead of hiding all of them.
+
 ## [1.12.0] - 2026-12-31
 
 ### Added

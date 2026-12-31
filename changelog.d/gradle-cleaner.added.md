@@ -1,1 +1,0 @@
-- **Add > Apps** also finds Gradle on macOS. It cleans the archives of JDKs that Gradle downloaded and installed more than 30 days ago. JDKs and Gradle versions that were not used for 30 days are listed for you to choose from. A running version is kept, and so are the downloaded dependencies of your projects.
