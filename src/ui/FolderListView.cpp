@@ -90,6 +90,12 @@ void FolderListView::buttonClicked(const QModelIndex &index)
     emit cleanRequested(m_model->idAt(index.row()));
 }
 
+void FolderListView::warningsTagClicked(const QModelIndex &index)
+{
+    emit inWarningsRequested(m_model->idAt(index.row()),
+                             index.data(FolderModel::OutOfWarningsRole).toBool());
+}
+
 void FolderListView::rowDoubleClicked(const QModelIndex &index)
 {
     emit detailsRequested(m_model->idAt(index.row()));

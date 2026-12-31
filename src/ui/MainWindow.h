@@ -116,6 +116,7 @@ private:
     // Adds the folder of a tool cache, after a question when there is something to know about it.
     void addCache(const KnownCache &cache);
     void editFolder(const QUuid &id);
+    void setInWarnings(const QUuid &id, bool inWarnings);
     void removeFolder();
     void rescanFolder();
     // Asks, then cleans the folder. `from` is the CleanDetailsDialog that asked, if any: the
@@ -180,6 +181,7 @@ private:
     QList<QAction *> m_groupActions;   // need a selected group
     QList<QAction *> m_addActions;     // need a group to add to
     QAction *m_cleanAction = nullptr;
+    QAction *m_inWarningsAction = nullptr;
     QAction *m_itemsAction = nullptr;       // not for Watch folders
     QAction *m_subfoldersAction = nullptr;  // folders that list their subfolders
     QAction *m_cleanAllAction = nullptr;       // the selected groups

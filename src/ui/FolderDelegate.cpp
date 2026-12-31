@@ -6,8 +6,10 @@
 
 #include <QAbstractItemView>
 #include <QCursor>
+#include <QHelpEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QToolTip>
 
 namespace {
 constexpr int Margin = 8;
@@ -26,6 +28,76 @@ QColor blend(const QColor &a, const QColor &b, qreal t)
 }
 
 const QColor WarningColor(0xD9, 0x48, 0x0F);
+
+QFont boldFontOf(QFont font)
+{
+    font.setBold(true);
+    return font;
+}
+
+QFont tagFontOf(QFont font)
+{
+    font.setPointSizeF(font.pointSizeF() * 0.85);
+    return font;
+}
+
+// Where the parts of a row's first line go, left of the size column.
+struct NameLine
+{
+    int textLeft = 0;
+    int textWidth = 0;
+    int sizeLeft = 0;
+    int sizeRight = 0;
+    QString name;        // shortened to fit
+    QRect appTag;        // empty without one
+    QRect warningsTag;   // empty without one; also set when the row does not show it
+};
+
+QString warningsLabel(const QModelIndex &index)
+{
+    return index.data(FolderModel::OutOfWarningsRole).toBool()
+               ? FolderDelegate::outOfWarningsLabel()
+               : FolderDelegate::inWarningsLabel();
+}
+
+NameLine nameLine(const QRect &rect, const QFont &font, const QModelIndex &index)
+{
+    const QFontMetrics fm(font);
+    const QFontMetrics boldFm(boldFontOf(font));
+    const QFontMetrics tagFm(tagFontOf(font));
+    NameLine line;
+    line.sizeRight = FolderDelegate::buttonRect(rect, fm).left() - Margin;
+    line.sizeLeft = line.sizeRight - fm.averageCharWidth() * SizeColumnWidthChars;
+    line.textLeft = rect.left() + Margin;
+    line.textWidth = qMax(0, line.sizeLeft - Margin - line.textLeft);
+    line.name = boldFm.elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideRight,
+                                  line.textWidth);
+    int left = line.textLeft + boldFm.horizontalAdvance(line.name) + fm.averageCharWidth();
+    const auto place = [&](const QString &label) {
+        const int width = tagFm.horizontalAdvance(label) + 2 * TagHPadding;
+        const int height = tagFm.height() + 2;
+        if (left + width > line.textLeft + line.textWidth)
+            return QRect();
+        const QRect tag(left, rect.top() + VPadding + (boldFm.height() - height) / 2, width, height);
+        left += width + fm.averageCharWidth();
+        return tag;
+    };
+    if (index.data(FolderModel::AppRole).toBool())
+        line.appTag = place(FolderDelegate::appLabel());
+    if (index.data(FolderModel::OutOfWarningsRole).isValid())
+        line.warningsTag = place(warningsLabel(index));
+    return line;
+}
+
+// Whether the mouse is at `rect` in the view that paints `option`.
+bool isUnderMouse(const QStyleOptionViewItem &option, const QRect &rect)
+{
+    if (!(option.state & QStyle::State_MouseOver) || !option.widget)
+        return false;
+    const auto *view = qobject_cast<const QAbstractItemView *>(option.widget);
+    const QWidget *viewport = view ? view->viewport() : option.widget;
+    return rect.contains(viewport->mapFromGlobal(QCursor::pos()));
+}
 } // namespace
 
 QString FolderDelegate::buttonLabel()
@@ -41,6 +113,32 @@ QString FolderDelegate::appLabel()
 QString FolderDelegate::outOfWarningsLabel()
 {
     return tr("not in warnings");
+}
+
+QString FolderDelegate::inWarningsLabel()
+{
+    return tr("in warnings");
+}
+
+QRect FolderDelegate::warningsTagRect(const QRect &rect, const QFont &font,
+                                      const QModelIndex &index)
+{
+    return nameLine(rect, font, index).warningsTag;
+}
+
+bool FolderDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
+                               const QStyleOptionViewItem &option, const QModelIndex &index)
+{
+    if (event->type() == QEvent::ToolTip && index.isValid()
+        && warningsTagRect(option.rect, option.font, index).contains(event->pos())) {
+        QToolTip::showText(event->globalPos(),
+                           index.data(FolderModel::OutOfWarningsRole).toBool()
+                               ? tr("Click to include this folder in the warnings")
+                               : tr("Click to leave this folder out of the warnings"),
+                           view);
+        return true;
+    }
+    return QStyledItemDelegate::helpEvent(event, view, option, index);
 }
 
 QString FolderDelegate::headline(const QModelIndex &index)
@@ -112,54 +210,45 @@ void FolderDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     }
 
     const QFontMetrics fm(opt.font);
-    QFont boldFont = opt.font;
-    boldFont.setBold(true);
+    const QFont boldFont = boldFontOf(opt.font);
     const QFontMetrics boldFm(boldFont);
     const QColor dim = blend(textColor, background, 0.4);
 
     const QRect button = buttonRect(opt.rect, fm);
-    const int sizeWidth = fm.averageCharWidth() * SizeColumnWidthChars;
-    const int sizeRight = button.left() - Margin;
-    const int sizeLeft = sizeRight - sizeWidth;
-    const int textLeft = opt.rect.left() + Margin;
-    const int textWidth = qMax(0, sizeLeft - Margin - textLeft);
+    const NameLine line = nameLine(opt.rect, opt.font, index);
+    const int sizeRight = line.sizeRight;
+    const int sizeLeft = line.sizeLeft;
+    const int sizeWidth = sizeRight - sizeLeft;
+    const int textLeft = line.textLeft;
+    const int textWidth = line.textWidth;
     const int line1 = opt.rect.top() + VPadding;
     const int line2 = line1 + boldFm.height() + LineGap;
 
     // Name, then the types in the remaining space.
-    const QString name = boldFm.elidedText(opt.text, Qt::ElideRight, textWidth);
     painter->setFont(boldFont);
     painter->setPen(textColor);
     painter->drawText(QRect(textLeft, line1, textWidth, boldFm.height()),
-                      Qt::AlignLeft | Qt::AlignVCenter, name);
-    const int nameWidth = boldFm.horizontalAdvance(name);
-    int typesLeft = textLeft + nameWidth + fm.averageCharWidth() * 2;
-    int tagLeft = textLeft + nameWidth + fm.averageCharWidth();
+                      Qt::AlignLeft | Qt::AlignVCenter, line.name);
+    int typesLeft =
+        textLeft + boldFm.horizontalAdvance(line.name) + fm.averageCharWidth() * 2;
     // Tags after the name: a filled one for what the row is, an outlined one for a setting.
-    const auto drawTag = [&](const QString &tag, bool filled) {
-        QFont tagFont = opt.font;
-        tagFont.setPointSizeF(tagFont.pointSizeF() * 0.85);
-        const QFontMetrics tagFm(tagFont);
-        const int tagWidth = tagFm.horizontalAdvance(tag) + 2 * TagHPadding;
-        const int tagHeight = tagFm.height() + 2;
-        if (tagLeft + tagWidth > textLeft + textWidth)
+    // The setting fills under the mouse, as it can be clicked.
+    const auto drawTag = [&](const QRect &rect, const QString &tag, bool filled, bool outlined) {
+        if (rect.isEmpty())
             return;
-        const QRectF tagRect(tagLeft + 0.5, line1 + (boldFm.height() - tagHeight) / 2.0 + 0.5,
-                             tagWidth - 1, tagHeight - 1);
-        painter->setPen(filled ? QPen(Qt::NoPen) : QPen(blend(dim, background, 0.3)));
+        const QRectF tagRect = QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5);
+        painter->setPen(outlined ? QPen(blend(dim, background, 0.3)) : QPen(Qt::NoPen));
         painter->setBrush(filled ? QBrush(blend(background, accent, 0.25)) : QBrush(Qt::NoBrush));
-        painter->drawRoundedRect(tagRect, tagHeight / 2.0, tagHeight / 2.0);
+        painter->drawRoundedRect(tagRect, rect.height() / 2.0, rect.height() / 2.0);
         painter->setBrush(Qt::NoBrush);
-        painter->setFont(tagFont);
+        painter->setFont(tagFontOf(opt.font));
         painter->setPen(filled ? textColor : dim);
         painter->drawText(tagRect, Qt::AlignCenter, tag);
-        typesLeft = tagLeft + tagWidth + fm.averageCharWidth() * 2;
-        tagLeft += tagWidth + fm.averageCharWidth();
+        typesLeft = rect.right() + 1 + fm.averageCharWidth() * 2;
     };
-    if (index.data(FolderModel::AppRole).toBool())
-        drawTag(appLabel(), true);
-    if (index.data(FolderModel::OutOfWarningsRole).toBool())
-        drawTag(outOfWarningsLabel(), false);
+    drawTag(line.appTag, appLabel(), true, false);
+    if (hoveredRow || index.data(FolderModel::OutOfWarningsRole).toBool())
+        drawTag(line.warningsTag, warningsLabel(index), isUnderMouse(opt, line.warningsTag), true);
     const int typesWidth = textLeft + textWidth - typesLeft;
     if (typesWidth > fm.averageCharWidth() * 4) {
         painter->setFont(opt.font);
@@ -208,12 +297,7 @@ void FolderDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
         return;
     }
     const bool enabled = index.data(FolderModel::CanCleanRole).toBool();
-    bool hovered = false;
-    if (enabled && hoveredRow && opt.widget) {
-        const auto *view = qobject_cast<const QAbstractItemView *>(opt.widget);
-        const QWidget *viewport = view ? view->viewport() : opt.widget;
-        hovered = button.contains(viewport->mapFromGlobal(QCursor::pos()));
-    }
+    const bool hovered = enabled && isUnderMouse(opt, button);
     const QPalette::ColorGroup buttonGroup = enabled ? group : QPalette::Disabled;
     const QColor fill = opt.palette.color(buttonGroup, QPalette::Button);
     const QColor buttonText = opt.palette.color(buttonGroup, QPalette::ButtonText);

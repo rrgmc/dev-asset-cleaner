@@ -4,7 +4,11 @@
 #include "FolderModel.h"
 #include "Spinner.h"
 
+#include <QCoreApplication>
+#include <QHoverEvent>
 #include <QMouseEvent>
+
+#include <utility>
 
 CleanableListView::CleanableListView(QAbstractItemModel *model, QWidget *parent)
     : QListView(parent)
@@ -52,9 +56,19 @@ QModelIndex CleanableListView::buttonAt(const QPoint &pos) const
                : QModelIndex();
 }
 
+QModelIndex CleanableListView::warningsTagAt(const QPoint &pos) const
+{
+    const QModelIndex index = indexAt(pos);
+    return index.isValid()
+                   && FolderDelegate::warningsTagRect(visualRect(index), font(), index).contains(pos)
+               ? index
+               : QModelIndex();
+}
+
 void CleanableListView::mouseMoveEvent(QMouseEvent *event)
 {
-    const QModelIndex index = indexAt(event->position().toPoint());
+    const QPoint pos = event->position().toPoint();
+    const QModelIndex index = indexAt(pos);
     if (index != m_hoverIndex) {
         if (m_hoverIndex.isValid())
             viewport()->update(visualRect(m_hoverIndex));
@@ -62,25 +76,50 @@ void CleanableListView::mouseMoveEvent(QMouseEvent *event)
     }
     if (index.isValid())
         viewport()->update(visualRect(index));
-    viewport()->setCursor(buttonAt(event->position().toPoint()).isValid() ? Qt::PointingHandCursor
-                                                                           : Qt::ArrowCursor);
+    viewport()->setCursor(buttonAt(pos).isValid() || warningsTagAt(pos).isValid()
+                              ? Qt::PointingHandCursor
+                              : Qt::ArrowCursor);
     QListView::mouseMoveEvent(event);
+}
+
+void CleanableListView::mousePressEvent(QMouseEvent *event)
+{
+    m_pressedTag = event->button() == Qt::LeftButton ? warningsTagAt(event->position().toPoint())
+                                                     : QModelIndex();
+    QListView::mousePressEvent(event);
 }
 
 void CleanableListView::mouseReleaseEvent(QMouseEvent *event)
 {
-    const QPersistentModelIndex button = event->button() == Qt::LeftButton
-                                             ? buttonAt(event->position().toPoint())
-                                             : QModelIndex();
+    const QPoint pos = event->position().toPoint();
+    const bool left = event->button() == Qt::LeftButton;
+    const QPersistentModelIndex button = left ? buttonAt(pos) : QModelIndex();
+    // The click has to start on the tag, too: it changes a setting at once.
+    const QPersistentModelIndex pressed = std::exchange(m_pressedTag, QPersistentModelIndex());
+    const QPersistentModelIndex tag =
+        left && pressed.isValid() && warningsTagAt(pos) == pressed ? pressed
+                                                                   : QPersistentModelIndex();
+    const QPointF global = event->globalPosition();
     QListView::mouseReleaseEvent(event);
-    if (button.isValid())
+    if (button.isValid()) {
         buttonClicked(button);
+    } else if (tag.isValid()) {
+        warningsTagClicked(tag);
+        // The change resets the model, and the view forgets which row the mouse is over until it
+        // moves. Tell it again, so that the tag stays and shows its new state.
+        QHoverEvent hover(QEvent::HoverMove, pos, global, pos);
+        QCoreApplication::sendEvent(viewport(), &hover);
+    }
 }
 
 void CleanableListView::mouseDoubleClickEvent(QMouseEvent *event)
 {
     const QPoint pos = event->position().toPoint();
     const QModelIndex index = indexAt(pos);
+    // A double click on the tag of the warnings is two clicks on it.
+    m_pressedTag = event->button() == Qt::LeftButton ? warningsTagAt(pos) : QModelIndex();
+    if (m_pressedTag.isValid())
+        return;
     // A double click on the button is two clicks on it, not an activation. A folder that is only
     // watched has no button there.
     if (index.isValid() && event->button() == Qt::LeftButton

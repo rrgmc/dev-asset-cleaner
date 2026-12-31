@@ -84,6 +84,11 @@ QString subfoldersText(const Folder *f)
     return f && f->kind == Folder::Kind::Watch ? MainWindow::tr("Show s&ubfolders…")
                                                : MainWindow::tr("Clean s&ubfolders…");
 }
+
+QString inWarningsText()
+{
+    return MainWindow::tr("Include in &warnings");
+}
 } // namespace
 
 MainWindow::MainWindow(Store *store, Monitor *monitor, QWidget *parent)
@@ -118,6 +123,7 @@ MainWindow::MainWindow(Store *store, Monitor *monitor, QWidget *parent)
     connect(m_list, &FolderListView::cleanRequested, this,
             [this](const QUuid &id) { cleanFolder(id); });
     connect(m_list, &FolderListView::editRequested, this, &MainWindow::editFolder);
+    connect(m_list, &FolderListView::inWarningsRequested, this, &MainWindow::setInWarnings);
     connect(m_list, &FolderListView::detailsRequested, this,
             [this](const QUuid &id) {
                 const Folder *f = m_store->folder(id);
@@ -302,6 +308,11 @@ void MainWindow::createActions()
     folder->addSeparator();
     QAction *edit = folder->addAction(tr("&Edit…"), this, [this] { editFolder(currentId()); });
     edit->setShortcut(QKeySequence(Qt::Key_F2));
+    m_inWarningsAction = folder->addAction(inWarningsText());
+    m_inWarningsAction->setCheckable(true);
+    // Not toggled(): that also comes when another folder is selected.
+    connect(m_inWarningsAction, &QAction::triggered, this,
+            [this](bool checked) { setInWarnings(currentId(), checked); });
     QAction *remove = folder->addAction(tr("Re&move…"), this, &MainWindow::removeFolder);
     remove->setShortcuts({QKeySequence(QKeySequence::Delete), QKeySequence(Qt::CTRL | Qt::Key_Backspace)});
     QAction *up = folder->addAction(tr("Move &up"), this, [this] {
@@ -316,7 +327,8 @@ void MainWindow::createActions()
         m_list->selectId(id);
     });
     down->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Down));
-    m_folderActions << rescan << open << copy << m_moveMenu->menuAction() << edit << remove;
+    m_folderActions << rescan << open << copy << m_moveMenu->menuAction() << edit
+                    << m_inWarningsAction << remove;
     m_folderMoveActions << up << down;
 
     QMenu *groupMenu = menuBar()->addMenu(tr("&Group"));
@@ -845,6 +857,7 @@ void MainWindow::updateFolderActions()
     m_itemsAction->setEnabled(f && f->kind != Folder::Kind::Watch);
     m_subfoldersAction->setEnabled(f && f->listsSubfolders());
     m_subfoldersAction->setText(subfoldersText(f));
+    m_inWarningsAction->setChecked(f && f->inWarnings);
 }
 
 void MainWindow::showAbout()
@@ -1216,6 +1229,16 @@ void MainWindow::editFolder(const QUuid &id)
     if (before.path != after.path || before.typeIds != after.typeIds
         || before.excludes != after.excludes || before.parts != after.parts)
         m_monitor->rescan(id);
+}
+
+void MainWindow::setInWarnings(const QUuid &id, bool inWarnings)
+{
+    const Folder *f = m_store->folder(id);
+    if (!f)
+        return;
+    Folder changed = *f;
+    changed.inWarnings = inWarnings;
+    m_store->updateFolder(changed);
 }
 
 void MainWindow::removeFolder()
@@ -1615,6 +1638,11 @@ void MainWindow::showContextMenu(const QUuid &id, const QPoint &globalPos)
     fillMoveMenu(menu.addMenu(tr("Move to &group")), id);
     menu.addSeparator();
     menu.addAction(tr("&Edit…"), this, [this, id] { editFolder(id); });
+    QAction *inWarnings = menu.addAction(inWarningsText());
+    inWarnings->setCheckable(true);
+    inWarnings->setChecked(f->inWarnings);
+    connect(inWarnings, &QAction::triggered, this,
+            [this, id](bool checked) { setInWarnings(id, checked); });
     menu.addAction(tr("Re&move…"), this, &MainWindow::removeFolder);
     menu.exec(globalPos);
 }
