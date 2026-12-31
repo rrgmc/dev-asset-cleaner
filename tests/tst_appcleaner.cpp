@@ -3,6 +3,7 @@
 #include "clean/ClaudeCleaner.h"
 #include "clean/DockerCleaner.h"
 #include "clean/Monitor.h"
+#include "clean/NvmCleaner.h"
 #include "clean/ProcessAlive.h"
 #include "clean/RustupCleaner.h"
 #include "clean/VsCodeCleaner.h"
@@ -972,6 +973,94 @@ private slots:
         QVERIFY(QFileInfo(path("rustup/toolchains/") + other).isDir());
     }
 
+    void nodeVersionsAreSorted()
+    {
+        addNodeVersions();
+        const NvmCleaner cleaner;
+        QVERIFY(cleaner.hasData(path("nvm")));
+        QVERIFY(!cleaner.hasData(path("src")));
+        const ScanResult r = AppCleaners::scan(cleaner, path("nvm"), {"versions", "downloads"});
+        const QHash<QString, Verdict> expected{
+            {"Node.js 9.11.2", Verdict::Choice},
+            {"Node.js 22.2.0", Verdict::Choice},
+            {"Node.js 22.14.0", Verdict::Kept},  // the default, 22
+            {"Node.js 24.1.0", Verdict::Kept},   // ran not long ago
+            {"Download: node-v22.14.0-darwin-arm64", Verdict::Unused},
+            {"Download: node-v20.1.0-darwin-arm64", Verdict::Kept},  // may still be installed
+            {"Download: node-v20.2.0-darwin-arm64", Verdict::Unused},
+            {"Download: node-v9.11.2", Verdict::Unused},  // source code
+            {"Download: other", Verdict::Kept},
+        };
+        QCOMPARE(verdicts(r.findings), expected);
+        for (const Finding &f : r.findings)
+            QVERIFY2(!f.reason.isEmpty(), qPrintable(f.name));
+        // The packages that go with a version, without those that come with Node.js.
+        QVERIFY(reason(r, "Node.js 9.11.2").contains("@scope/tool, typescript."));
+        QVERIFY(!reason(r, "Node.js 9.11.2").contains("npm,"));
+        QVERIFY(!reason(r, "Node.js 22.2.0").contains("packages"));
+
+        QCOMPARE(cleaner.find(path("nvm"), {"versions"}, {}).size(), 4);
+        QCOMPARE(cleaner.find(path("nvm"), {"downloads"}, {}).size(), 5);
+        QVERIFY(cleaner.find(path("nvm"), {}, {}).isEmpty());
+    }
+
+    void nodeDefaultVersionIsFound()
+    {
+        addNodeVersions();
+        writeFile(path("nvm/alias/work"), "lts/jod\n");
+        writeFile(path("nvm/alias/lts/jod"), "v22.2.0\n");
+        writeFile(path("nvm/alias/circle"), "round\n");
+        writeFile(path("nvm/alias/round"), "circle\n");
+        // What the default says, and the version it means: empty for none, "?" when not understood.
+        for (const auto &[alias, version] :
+             {std::pair{"22", "22.14.0"}, std::pair{"v22", "22.14.0"}, std::pair{"22.2", "22.2.0"},
+              std::pair{"v22.14.0", "22.14.0"}, std::pair{"node", "24.1.0"},
+              std::pair{"stable", "24.1.0"}, std::pair{"work", "22.2.0"},
+              std::pair{"lts/jod", "22.2.0"}, std::pair{"2", ""}, std::pair{"20.1.0", ""},
+              std::pair{"system", ""}, std::pair{"circle", "?"}, std::pair{"unknown", "?"},
+              std::pair{"lts/-1", "?"}, std::pair{"../default", "?"}, std::pair{"", "?"},
+              std::pair{"22\n24", "?"}}) {
+            writeFile(path("nvm/alias/default"), QByteArray(alias) + "\n");
+            QCOMPARE(defaultNode(), QString(version));
+        }
+#ifndef Q_OS_WIN
+        // The newest release line with long support, in a file whose name Windows refuses.
+        writeFile(path("nvm/alias/lts/*"), "lts/jod\n");
+        writeFile(path("nvm/alias/default"), "lts/*\n");
+        QCOMPARE(defaultNode(), "22.2.0");
+        QVERIFY(QFile::link(path("nvm/versions/node/v9.11.2"), path("nvm/current")));
+        QCOMPARE(verdicts(NvmCleaner().find(path("nvm"), {"versions"}, {})).value("Node.js 9.11.2",
+                                                                                 Verdict::Unused),
+                 Verdict::Kept);
+#endif
+        QVERIFY(QFile::remove(path("nvm/alias/default")));
+        QCOMPARE(defaultNode(), "");
+    }
+
+    void aNodeVersionGoesWithItsAliases()
+    {
+        addNodeVersions();
+        writeFile(path("nvm/alias/old"), "v9.11.2\n");
+        writeFile(path("nvm/alias/near"), "9\n");
+        writeFile(path("nvm/alias/lts/carbon"), "v9.11.2\n");
+        const NvmCleaner cleaner;
+        const ScanResult r = AppCleaners::scan(cleaner, path("nvm"), {"versions"});
+        QVERIFY(r.items.isEmpty());  // never without the user's choice
+        for (const Finding &f : r.findings) {
+            if (f.name != "Node.js 9.11.2")
+                continue;
+            const CleanResult cleaned = AppCleaners::clean(
+                cleaner, {ScanItem{f.path, f.bytes, f.toolId, f.with}}, CleanMethod::Delete);
+            QVERIFY(cleaned.failures.isEmpty());
+        }
+        QVERIFY(!QFile::exists(path("nvm/versions/node/v9.11.2")));
+        QVERIFY(!QFile::exists(path("nvm/alias/old")));
+        // Not another alias, and not nvm's own list of releases.
+        for (const char *kept : {"nvm/alias/near", "nvm/alias/lts/carbon", "nvm/alias/default",
+                                 "nvm/versions/node/v22.2.0/bin/node"})
+            QVERIFY2(QFile::exists(path(kept)), kept);
+    }
+
     void vsCodeDataIsSorted()
     {
         addVsCode();
@@ -1312,6 +1401,53 @@ private:
 
     // JSON written with single quotes. moc does not see the class in a file with raw strings.
     static QByteArray json(const char *text) { return QByteArray(text).replace('\'', '"'); }
+
+    void addNodeVersion(const QString &version, int age)
+    {
+        const QString folder = path("nvm/versions/node/") + version;
+        writeFile(folder + "/bin/node", "x");
+        writeFile(folder + "/lib/node_modules/npm/package.json", "x");
+        writeFile(folder + "/lib/node_modules/corepack/package.json", "x");
+        QFile f(folder + "/bin/node");
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        QVERIFY(f.setFileTime(QDateTime::currentDateTime().addDays(-age),
+                              QFileDevice::FileAccessTime));
+        setAge(folder, 400);
+    }
+
+    void addNodeVersions()
+    {
+        addNodeVersion("v9.11.2", 90);
+        addNodeVersion("v22.2.0", 90);
+        addNodeVersion("v22.14.0", 90);
+        addNodeVersion("v24.1.0", 3);
+        const QString packages = path("nvm/versions/node/v9.11.2/lib/node_modules/");
+        writeFile(packages + "typescript/package.json", "x");
+        writeFile(packages + "@scope/tool/package.json", "x");
+        writeFile(path("nvm/alias/default"), "22\n");
+        for (const auto &[name, age] :
+             {std::pair{"bin/node-v22.14.0-darwin-arm64", 3}, std::pair{"bin/node-v20.1.0-darwin-arm64", 3},
+              std::pair{"bin/node-v20.2.0-darwin-arm64", 90}, std::pair{"src/node-v9.11.2", 90},
+              std::pair{"bin/other", 90}}) {
+            writeFile(path("nvm/.cache/") + name + "/archive.tar.xz", "x");
+            setAge(path("nvm/.cache/") + name, age);
+        }
+    }
+
+    // The version that nvm's default means: the one that is kept beside those used not long ago.
+    // Empty for none, and "?" when it is not understood and every version is kept.
+    QString defaultNode() const
+    {
+        const QList<Finding> found = NvmCleaner().find(path("nvm"), {"versions"}, {});
+        QStringList kept;
+        for (const Finding &f : found) {
+            if (f.reason == "The default version.")
+                return f.name.section(' ', 1);
+            if (f.verdict == Verdict::Kept)
+                kept.append(f.name);
+        }
+        return kept.size() == found.size() ? QStringLiteral("?") : QString();
+    }
 
     static QString toolchain(const QString &channel) { return channel + "-aarch64-apple-darwin"; }
 

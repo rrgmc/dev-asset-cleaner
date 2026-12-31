@@ -13,11 +13,10 @@ was checked on Windows or Linux: paths for them come from documentation.
 
 | Order | App | Why | Work |
 |---|---|---|---|
-| 1 | [Node.js versions (nvm)](#nodejs-versions-nvm) | About 200 MB for each version, never deleted by nvm | New cleaner |
-| 2 | [Known caches](#known-caches) | Playwright, Puppeteer and uv | Three entries in `KnownCaches` |
-| 3 | [Claude Code](#claude-code) | Cleans up after itself, except for sessions of the desktop app | New cleaner, small gain |
-| 4 | [Gradle](#gradle) | Cleans up after itself after 30 days | Probably not worth a cleaner |
-| 5 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
+| 1 | [Known caches](#known-caches) | Playwright, Puppeteer and uv | Three entries in `KnownCaches` |
+| 2 | [Claude Code](#claude-code) | Cleans up after itself, except for sessions of the desktop app | New cleaner, small gain |
+| 3 | [Gradle](#gradle) | Cleans up after itself after 30 days | Probably not worth a cleaner |
+| 4 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
 
 ## Rules for every cleaner
 
@@ -42,51 +41,6 @@ These come from `AppCleaner.h`, `AppCleaner.cpp` and the existing cleaners.
 - With each cleaner: add it to `AppCleaners::all`, to `CMakeLists.txt`, to `tst_appcleaner`, to the
   README (both places that name the apps), to `site/index.html` and to `CLAUDE.md`, and add a
   changelog fragment.
-
-## Node.js versions (nvm)
-
-Suggested id `nvm`. macOS and Linux only: nvm-windows is another program with another layout.
-
-### Folders
-
-| What | Where |
-|---|---|
-| Root | `~/.nvm`, or `$XDG_CONFIG_HOME/nvm`, moved by `NVM_DIR` |
-| Versions | `versions/node/v<version>`; very old ones directly in the root as `v0.*` (keep those) |
-| Default | `alias/default`, a text file |
-| Downloads | `.cache/bin/node-v<version>-<system>` and `.cache/src` |
-
-### Verdicts
-
-- `alias/default` holds a version (`v22.14.0`), a part of one (`22`), another alias (`lts/jod`), or
-  `node` or `stable` for the newest. `alias/lts/<name>` holds a version, and `alias/lts/*` (a file whose
-  name is an asterisk) holds the name of the newest LTS line. Follow aliases for at most 10 steps. A
-  part of a version means the newest installed version that starts with it.
-- The default version is `Kept`. When the default cannot be worked out, keep every version.
-- A version whose `bin/node` was read within 30 days (`QFileInfo::lastRead`) is `Kept`. macOS updates the
-  access time at each run. Backup and search programs also change it, so an old date is good evidence
-  and a recent one is not. nvm itself runs several versions when it lists them, so expect false recent
-  dates.
-- Any other version is `Choice`. The reason must say that programs installed with `npm install -g` go
-  with it, and that `.nvmrc` files can name it. List the global packages: the folders in
-  `lib/node_modules` other than `npm` and `corepack`.
-- `.cache` is `Unused`: these are downloads that were already installed.
-
-### Deleting
-
-`nvm uninstall` is a shell function, not a program. It deletes the version's folder and its downloads,
-and the aliases that name the version. So delete `versions/node/v<version>` as a normal item, which can
-go to the trash, and put alias files that name exactly this version in `Finding::with`.
-
-Deleting a version that runs does not stop it on macOS or Linux, but its next `require` fails. The
-30-day rule covers this.
-
-Other version managers have other layouts and were **not checked**: fnm, Volta, asdf and mise.
-
-### Test
-
-Each form of the default alias, a loop of aliases, a default that is not installed, and global
-packages.
 
 ## Known caches
 
@@ -206,7 +160,6 @@ layout and `code.lock`.
 
 ## Sources
 
-- nvm: <https://github.com/nvm-sh/nvm>, `README.md` and `nvm.sh`
 - Playwright: <https://playwright.dev/docs/browsers>
 - Puppeteer: <https://pptr.dev/guides/configuration>
 - uv: <https://docs.astral.sh/uv/concepts/cache/>
