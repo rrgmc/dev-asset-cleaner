@@ -31,6 +31,8 @@ These come from `AppCleaner.h`, `AppCleaner.cpp` and the existing cleaners.
 - `Verdict::Kept` is for what is in use, and for every format the cleaner does not recognize.
 - An item that the app's own tool deletes has a `toolId`. `AppCleaners::scan` makes it `Choice` at
   most, because it goes for good. `removeByTool` must check the id again before it runs the tool.
+- An item that is not a file, such as an image inside Docker's disk image, has `Finding::isFile` off.
+  The cleaner gives its size, and `path` is a name for the user.
 - `AppCleaners::scan` drops links and paths outside `root()`, except for items with a `toolId`.
 - "Not used for a while" means more than 30 days (`RecentDays`), as in the other cleaners.
 - `root()` returns an empty string on a system until the paths and the running check were tried
