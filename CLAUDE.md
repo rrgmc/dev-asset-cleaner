@@ -166,6 +166,9 @@ work in the main checkout's working tree, which stays on `master`.
   deleting everything: a Matching folder without types deletes nothing, and detection only
   makes Matching folders. `removeTree` never follows symbolic links or junctions. Cleaning
   scans again before it deletes, so it never deletes from an old result.
+- A disk mounted below a folder is not part of it (`MountPoints`): scans leave out its files, and
+  an item that holds one is sized but never deleted, by either method. macOS mounts a connected
+  iPhone or iPad in `~/Library/Developer/CoreDevice`. Any new walk over files needs the same check.
 - Cleaning moves to the trash by default (`CleanMethod`). The UI picks the method when the
   cleaning starts, through `CleanChoice::method`: Delete when `Settings::deleteDirectly` is on
   or Shift is held, except during the Clean shortcuts (`ignoreShiftInShortcuts`). Items that

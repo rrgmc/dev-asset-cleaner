@@ -62,6 +62,8 @@ struct DetectResult
 // Returns true to stop the work early.
 using CancelCheck = std::function<bool()>;
 
+// Disks mounted below a folder (MountPoints) are not part of it: every scan leaves out their files,
+// and a folder that holds one is sized but never deleted.
 namespace Scanner {
 
 // Walks a Matching folder at `path` and finds the subfolders that `types` would delete. With
@@ -114,7 +116,7 @@ QString unsafeWholeReason(const QString &path);
 // Deletes the items, or moves them to the trash. Items already in a trash
 // (SystemFolders::isInTrash) are always deleted. Read-only files and folders (such as Go's
 // module cache) are made writable first. A move that fails is reported; it never falls back
-// to deleting.
+// to deleting. An item that holds a mounted disk is left alone and reported.
 CleanResult clean(const QList<ScanItem> &items, CleanMethod method,
                   const CancelCheck &canceled = {});
 

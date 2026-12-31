@@ -1,0 +1,1 @@
+- Cleaning never deletes files on a disk that is mounted inside a folder, such as a connected iPhone or iPad in `~/Library/Developer`, and the sizes no longer count them.
