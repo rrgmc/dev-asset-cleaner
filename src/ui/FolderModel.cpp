@@ -9,6 +9,19 @@
 
 #include <limits>
 
+namespace {
+// What an app's cleaner leaves to the user.
+qint64 choiceBytes(const ScanResult &result)
+{
+    qint64 bytes = 0;
+    for (const Finding &finding : result.findings) {
+        if (finding.verdict == Verdict::Choice)
+            bytes += finding.bytes;
+    }
+    return bytes;
+}
+} // namespace
+
 FolderModel::FolderModel(Store *store, Monitor *monitor, QObject *parent)
     : QAbstractListModel(parent)
     , m_store(store)
@@ -51,6 +64,10 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
                                                    tr("Group: %1").arg(g ? g->name : QString()));
         if (!f->inWarnings)
             tip += QLatin1Char('\n') + tr("Not counted in the warnings");
+        if (const qint64 choice = choiceBytes(result); choice > 0)
+            tip += QLatin1Char('\n')
+                   + tr("%1 for you to choose from. Double-click the row to see it.")
+                         .arg(Format::bytes(choice));
         if (!result.errorHint.isEmpty())
             tip += QStringLiteral("\n\n") + result.errorHint;
         return tip;
@@ -72,14 +89,7 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
                         parts.append(part.name);
                 }
             }
-            qint64 choice = 0;
-            for (const Finding &finding : result.findings) {
-                if (finding.verdict == Verdict::Choice)
-                    choice += finding.bytes;
-            }
-            const QString names = parts.join(QStringLiteral(", "));
-            return choice > 0 ? tr("%1 · %2 for you to choose").arg(names, Format::bytes(choice))
-                              : names;
+            return parts.join(QStringLiteral(", "));
         }
         if (f->kind != Folder::Kind::Matching)
             return Folder::kindName(f->kind);
@@ -114,6 +124,8 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
         return f->kind == Folder::Kind::Watch ? QVariant(result.totalBytes) : QVariant();
     case AppRole:
         return f->kind == Folder::Kind::App;
+    case ChoiceBytesRole:
+        return choiceBytes(result);
     default:
         return {};
     }
