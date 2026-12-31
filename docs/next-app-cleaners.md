@@ -13,10 +13,9 @@ was checked on Windows or Linux: paths for them come from documentation.
 
 | Order | App | Why | Work |
 |---|---|---|---|
-| 1 | [Known caches](#known-caches) | Playwright, Puppeteer and uv | Three entries in `KnownCaches` |
-| 2 | [Claude Code](#claude-code) | Cleans up after itself, except for sessions of the desktop app | New cleaner, small gain |
-| 3 | [Gradle](#gradle) | Cleans up after itself after 30 days | Probably not worth a cleaner |
-| 4 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
+| 1 | [Claude Code](#claude-code) | Cleans up after itself, except for sessions of the desktop app | New cleaner, small gain |
+| 2 | [Gradle](#gradle) | Cleans up after itself after 30 days | Probably not worth a cleaner |
+| 3 | [JetBrains IDEs](#jetbrains-ides) | Deletes old caches itself; what stays is small | Probably not worth a cleaner |
 
 ## Rules for every cleaner
 
@@ -41,24 +40,6 @@ These come from `AppCleaner.h`, `AppCleaner.cpp` and the existing cleaners.
 - With each cleaner: add it to `AppCleaners::all`, to `CMakeLists.txt`, to `tst_appcleaner`, to the
   README (both places that name the apps), to `site/index.html` and to `CLAUDE.md`, and add a
   changelog fragment.
-
-## Known caches
-
-These need no cleaner. Add them to `KnownCaches::find`, which offers them in the Add menu as folders
-whose whole contents can go.
-
-| Name | Candidates, in order |
-|---|---|
-| Playwright browsers | `PLAYWRIGHT_BROWSERS_PATH` (skip the value `0`), `~/Library/Caches/ms-playwright`, `~/.cache/ms-playwright`, `%LOCALAPPDATA%\ms-playwright` |
-| Puppeteer browsers | `PUPPETEER_CACHE_DIR`, `~/.cache/puppeteer` (every system) |
-| uv cache | `UV_CACHE_DIR`, `$XDG_CACHE_HOME/uv`, `~/.cache/uv`, `%LOCALAPPDATA%\uv\cache` |
-
-- Tests that use Playwright or Puppeteer fail until their browsers are downloaded again
-  (`npx playwright install`, `npx puppeteer browsers install`). They are not downloaded by themselves
-  when a test runs.
-- uv's documentation says never to change the cache's files directly, and to use `uv cache clean`. The
-  danger is a uv command that runs at the same time. Offer it only with that note, or run
-  `uv cache clean` through a cleaner. `uv cache prune` removes only unused entries.
 
 ## Claude Code
 
@@ -160,9 +141,6 @@ layout and `code.lock`.
 
 ## Sources
 
-- Playwright: <https://playwright.dev/docs/browsers>
-- Puppeteer: <https://pptr.dev/guides/configuration>
-- uv: <https://docs.astral.sh/uv/concepts/cache/>
 - Claude Code: <https://code.claude.com/docs/en/claude-directory>,
   <https://code.claude.com/docs/en/settings-reference> and <https://code.claude.com/docs/en/setup>
 - Gradle: <https://docs.gradle.org/current/userguide/directory_layout.html>
