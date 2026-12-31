@@ -48,6 +48,7 @@
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStandardItemModel>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -1547,6 +1548,83 @@ private slots:
         QVERIFY(row.data(FolderModel::OutOfWarningsRole).toBool());
         QVERIFY(!row.data(FolderModel::AppRole).toBool());
         QVERIFY(!row.data(FolderModel::WarningRole).toBool());
+    }
+
+    void theListTakesFoldersOutOfTheWarnings()
+    {
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("projects")), Folder::Kind::Matching,
+                                {QStringLiteral("rust")});
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("cache")), Folder::Kind::Whole);
+        QTRY_COMPARE(m_monitor->cleanableBytes(), 4700);
+        m_window->resize(1000, 500);
+        m_window->show();
+        const QUuid id = m_store->folders().at(0).id;
+        const QUuid other = m_store->folders().at(1).id;
+        const auto row = [&] {
+            return m_list->folderModel()->index(m_list->folderModel()->rowOf(id), 0);
+        };
+        const auto tag = [&] {
+            return FolderDelegate::warningsTagRect(m_list->visualRect(row()), m_list->font(), row());
+        };
+        const auto counts = [&](const QUuid &folder) { return m_store->folder(folder)->inWarnings; };
+        QTRY_VERIFY(!tag().isEmpty());
+
+        // A click takes the folder out and another one puts it back. Nothing is scanned or cleaned.
+        QTest::mouseClick(m_list->viewport(), Qt::LeftButton, {}, tag().center());
+        QVERIFY(!counts(id));
+        QVERIFY(counts(other));
+        QCOMPARE(m_monitor->state(id), Monitor::State::Idle);
+        QCOMPARE(m_monitor->warningCleanableBytes(), 700);
+        QCOMPARE(m_monitor->cleanableBytes(), 4700);
+        QCOMPARE(m_list->currentId(), id);
+        QTest::mouseClick(m_list->viewport(), Qt::LeftButton, {}, tag().center());
+        QVERIFY(counts(id));
+
+        // A click that starts or ends elsewhere, or with another button, changes nothing.
+        const QPoint name(tag().left() - 10, tag().center().y());
+        QTest::mouseClick(m_list->viewport(), Qt::LeftButton, {}, name);
+        QTest::mousePress(m_list->viewport(), Qt::LeftButton, {}, name);
+        QTest::mouseRelease(m_list->viewport(), Qt::LeftButton, {}, tag().center());
+        QTest::mouseClick(m_list->viewport(), Qt::MiddleButton, {}, tag().center());
+        QVERIFY(counts(id));
+
+        // A double click on the tag is two clicks, and does not open the row.
+        QSignalSpy details(m_list, &FolderListView::detailsRequested);
+        QTest::mouseDClick(m_list->viewport(), Qt::LeftButton, {}, tag().center());
+        QVERIFY(counts(id));
+        QCOMPARE(details.count(), 0);
+
+        // The menu's command follows the current folder.
+        QAction *action = nullptr;
+        for (QAction *a : m_window->findChildren<QAction *>()) {
+            if (a->text() == QStringLiteral("Include in &warnings"))
+                action = a;
+        }
+        QVERIFY(action);
+        QVERIFY(action->isEnabled());
+        QVERIFY(action->isChecked());
+        action->trigger();
+        QVERIFY(!counts(id));
+        QVERIFY(!action->isChecked());
+        m_list->selectId(other);
+        QVERIFY(action->isChecked());
+        QVERIFY(counts(other));
+        QVERIFY(!counts(id));
+    }
+
+    // The rows of subfolders have no such setting, and a narrow row has no place for the tag.
+    void theWarningsTagNeedsTheSettingAndPlace()
+    {
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("projects")), Folder::Kind::Matching,
+                                {QStringLiteral("rust")});
+        const QModelIndex row = m_list->folderModel()->index(0, 0);
+        QVERIFY(!FolderDelegate::warningsTagRect(QRect(0, 0, 900, 40), m_list->font(), row).isEmpty());
+        QVERIFY(FolderDelegate::warningsTagRect(QRect(0, 0, 200, 40), m_list->font(), row).isEmpty());
+        QStandardItemModel plain;
+        plain.appendRow(new QStandardItem(QStringLiteral("src")));
+        QVERIFY(FolderDelegate::warningsTagRect(QRect(0, 0, 900, 40), m_list->font(),
+                                                plain.index(0, 0))
+                    .isEmpty());
     }
 
     void warningReasonsSayWhyTheTrayWarns()

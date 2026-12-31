@@ -31,7 +31,7 @@ Download the latest version from the
    - A tool cache it found on this computer, such as the npm, Go, uv or Gradle cache, or the browsers
      that Playwright and Puppeteer downloaded.
    - **Apps** for apps on this computer whose data the app understands, today Android
-     emulators, Claude, Docker, Gradle, Node.js versions, Rust toolchains, VS Code and Xcode on macOS. It lists the ones it finds and what each could free.
+     emulators, Claude, Docker, Gradle, npx, Node.js versions, Rust toolchains, VS Code and Xcode on macOS. It lists the ones it finds and what each could free.
    - **Add system folders** for the Recycle Bin or Trash and other system caches that are safe
      to empty.
 2. Each row shows how much space cleaning would free, or how much a watch-only folder uses. Click its **Clean** button.
@@ -117,6 +117,14 @@ A version that is running is kept. What the versions share, such as the dependen
 is not looked at: to empty that, add the Gradle cache as a tool cache. Only Gradle's usual folder,
 `~/.gradle`, is read.
 
+**npx** (macOS): packages that you or your tools ran with `npx` and that were not used for 30 days are
+unused. npm never deletes them, but `npx` downloads them again when you run them. A package that is
+running, such as an MCP server, is kept, however long ago it started. The date of the last use comes from
+npm's download cache, so a package also counts as used when npm asked for it for another reason. After
+you empty that cache, packages can be kept for up to 30 days more. If you added `~/.npm/_npx` as a folder
+before, remove that one, because its **Clean** button deletes every package, also those that are running.
+Only npm's usual folder, `~/.npm`, is read.
+
 **Node.js versions** (macOS): what nvm downloaded for versions that are installed already is unused.
 Versions that were not used for 30 days are your choice, about 200 MB each. The programs you installed for
 a version with `npm install -g` go with it, and the app names them. The default version is kept. Only nvm's
@@ -169,8 +177,9 @@ location set in Xcode's settings is not read.
   each level starts, and the level from which you get a notification, in Settings. The tray
   icon shows the space to clean as a circle on the left and free space as a triangle on the
   right, in the colour of the level, and its menu lists the reasons at the top. A folder can
-  also have its own limit: on its space to clean, or on its size when it is watch-only. To leave a folder out of the warnings, edit it and clear **Include
-  this folder in the warnings**; the list then tags it "not in warnings", and the toolbar adds
+  also have its own limit: on its space to clean, or on its size when it is watch-only. To leave a folder out of the warnings, point at its row and
+  click the tag **in warnings** beside its name, or clear **Folder > Include in warnings**. The tag
+  then says "not in warnings", and a click on it puts the folder back. The toolbar adds
   the space to clean in the folders that count. **Free space** shows
   the free space on each disk; uncheck a disk there to leave it out of the warning.
 - **Sorting.** Order groups and folders by name, by space to clean, or in your own order by

@@ -7,7 +7,8 @@
 
 class FolderModel;
 
-// The folder list. Clicking a row's Clean button asks to clean it, a double click shows what
+// The folder list. Clicking a row's Clean button asks to clean it, clicking its tag of the warnings
+// takes it out of them or puts it back, a double click shows what
 // cleaning it deletes, Enter edits the folder, and typing goes to the filter. A row can be dragged onto a group, or, in
 // manual order, to another place among its group's folders.
 class FolderListView : public CleanableListView
@@ -27,6 +28,7 @@ signals:
     void cleanRequested(const QUuid &id);
     void editRequested(const QUuid &id);
     void detailsRequested(const QUuid &id);
+    void inWarningsRequested(const QUuid &id, bool inWarnings);
     void typed(const QString &text);
     void currentFolderChanged(const QUuid &id);
     void folderContextMenu(const QUuid &id, const QPoint &globalPos);
@@ -38,6 +40,7 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
     void keyboardSearch(const QString &search) override;
     void buttonClicked(const QModelIndex &index) override;
+    void warningsTagClicked(const QModelIndex &index) override;
     void rowDoubleClicked(const QModelIndex &index) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;

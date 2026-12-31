@@ -4,6 +4,7 @@
 #include "clean/DockerCleaner.h"
 #include "clean/GradleCleaner.h"
 #include "clean/Monitor.h"
+#include "clean/NpxCleaner.h"
 #include "clean/NvmCleaner.h"
 #include "clean/ProcessAlive.h"
 #include "clean/RustupCleaner.h"
@@ -20,6 +21,8 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QLocale>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QSemaphore>
 #include <QSet>
 #include <QSignalSpy>
@@ -31,6 +34,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 
 #ifdef Q_OS_MACOS
@@ -49,6 +53,9 @@ const QStringList Emulators{QStringLiteral("snapshots"), QStringLiteral("devices
 const QStringList VsCodeParts{QStringLiteral("caches"), QStringLiteral("project-storage"),
                               QStringLiteral("extensions")};
 const QStringList GradleParts{QStringLiteral("jdks"), QStringLiteral("versions")};
+// Makes this program only wait until its input ends, as a program that others can look at.
+const QString WaitingMark = QStringLiteral("DAC_TEST_WAITING");
+const QStringList NpxParts{QStringLiteral("packages")};
 const QStringList Toolchains{QStringLiteral("toolchains")};
 const QString Runtime = QStringLiteral("com.apple.CoreSimulator.SimRuntime.");
 
@@ -1147,6 +1154,98 @@ private slots:
             QVERIFY2(QFile::exists(path("gradle/") + kept), kept);
     }
 
+    void npxPackagesAreSorted()
+    {
+        addNpx();
+        const NpxCleaner cleaner([] { return QByteArray("/bin/zsh HOME=/home/me\n"); });
+        QVERIFY(cleaner.hasData(path("npm")));
+        QVERIFY(!cleaner.hasData(path("src")));
+        const ScanResult r = AppCleaners::scan(cleaner, path("npm"), NpxParts);
+        const QHash<QString, Verdict> expected{
+            {"old 1.0.0", Verdict::Unused},
+            {"@scope/old 2.0.0", Verdict::Unused},
+            {"asked 1.0.0", Verdict::Kept},            // npm asked the registry for it
+            {"@scope/asked 1.0.0", Verdict::Kept},
+            {"downloaded 1.0.0", Verdict::Kept},       // its folder is new
+            {"ran 1.0.0", Verdict::Kept},              // its program was read
+            {"asked 1.0.0, old 1.0.0", Verdict::Kept}, // one of the two was used
+            {"elsewhere 1.0.0", Verdict::Choice},      // not from a registry
+            {"0000000000000009", Verdict::Kept},       // no package.json
+            {"other", Verdict::Kept},                  // not a name that npx gives
+        };
+        QCOMPARE(verdicts(r.findings), expected);
+        for (const Finding &f : r.findings)
+            QVERIFY2(!f.reason.isEmpty(), qPrintable(f.name));
+        QCOMPARE(r.items.size(), 2);
+        QVERIFY(cleaner.find(path("npm"), {}, {}).isEmpty());
+
+        QVERIFY(AppCleaners::clean(cleaner, r.items, CleanMethod::Delete).failures.isEmpty());
+        QVERIFY(!QFile::exists(path("npm/_npx/0000000000000001")));
+        QVERIFY(!QFile::exists(path("npm/_npx/0000000000000002")));
+        QCOMPARE(AppCleaners::scan(cleaner, path("npm"), NpxParts).findings.size(), 8);
+        QVERIFY(QFile::exists(npmIndexEntry("asked")));
+    }
+
+    void aRunningNpxPackageIsKept()
+    {
+        addNpx();
+        // Its command line, or only the PATH of a program that it started.
+        for (const char *line :
+             {"node /home/me/.npm/_npx/0000000000000001/node_modules/.bin/old --serve\n",
+              "server PATH=/home/me/.npm/_npx/0000000000000001/node_modules/.bin:/usr/bin\n"}) {
+            const NpxCleaner cleaner([line] { return QByteArray(line); });
+            const auto found = verdicts(cleaner.find(path("npm"), NpxParts, {}));
+            QCOMPARE(found.value("old 1.0.0"), Verdict::Kept);
+            QCOMPARE(found.value("@scope/old 2.0.0"), Verdict::Unused);
+        }
+        // Nothing goes when the programs cannot be listed.
+        const NpxCleaner blind([] { return std::nullopt; });
+        for (const Finding &f : blind.find(path("npm"), NpxParts, {}))
+            QVERIFY2(f.verdict == Verdict::Kept, qPrintable(f.name));
+    }
+
+    // Without an entry, a package can have been used until npm's download cache was emptied.
+    void anEmptiedNpmCacheKeepsNpxPackages()
+    {
+        addNpx();
+        const NpxCleaner cleaner([] { return QByteArray("x"); });
+        const auto old = [&] {
+            return verdicts(cleaner.find(path("npm"), NpxParts, {})).value("old 1.0.0");
+        };
+        QCOMPARE(old(), Verdict::Unused);
+        QVERIFY(QFile::remove(npmIndexEntry("old")));
+        QCOMPARE(old(), Verdict::Kept);  // the index of this test was made today
+        QVERIFY(QDir(path("npm/_cacache/index-v5")).removeRecursively());
+        setAge(path("npm/_cacache"), 3);
+        QCOMPARE(old(), Verdict::Kept);
+        setAge(path("npm/_cacache"), 90);
+        QCOMPARE(old(), Verdict::Unused);
+        QVERIFY(QDir(path("npm/_cacache")).removeRecursively());
+        setAge(path("npm"), 3);
+        QCOMPARE(old(), Verdict::Kept);
+    }
+
+#ifdef Q_OS_MACOS
+    void runningProgramsShowTheirEnvironment()
+    {
+        QProcess process;
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(WaitingMark, "/made up/_npx/00000000000000aa/x");
+        process.setProcessEnvironment(environment);
+        // This test program, as macOS hides the environment of its own programs.
+        process.start(QCoreApplication::applicationFilePath());
+        QVERIFY(process.waitForStarted());
+        const auto isListed = [] {
+            const std::optional<QByteArray> programs = NpxCleaner::runningPrograms();
+            return programs && programs->contains("/_npx/00000000000000aa/");
+        };
+        const bool listed = QTest::qWaitFor(isListed, 5000);
+        process.closeWriteChannel();
+        QVERIFY(process.waitForFinished());
+        QVERIFY(listed);
+    }
+#endif
+
     void vsCodeDataIsSorted()
     {
         addVsCode();
@@ -1597,6 +1696,79 @@ private:
         writeFile(path("gradle/gradle.properties"), "x");
     }
 
+    // The entry that npm writes when it asks its registry for a package.
+    QString npmIndexEntry(const QString &package) const
+    {
+        // Worked out with `shasum`, so that the cleaner's own way is tested.
+        static const QHash<QString, QString> hashes{
+            {"old",
+             "d0/13/0a3f69e4db58923dad39a74e1965828373c9e30bde109fae2b3cc51e6840"},
+            {"@scope/old",
+             "a9/b6/f69f924c0687bd60b1739287259eebc3310090c1f5334dfec84fd3b0b054"},
+            {"asked",
+             "c0/34/c5620eb5e1bd2bdee20bb8054c203a0e147b16646f34e0d2d45c76cc4f8f"},
+            {"@scope/asked",
+             "86/01/1f2a1b78671b04c7cf5562425b0bab4c1f8d5e45699d52f03763aa06988b"},
+            {"downloaded",
+             "0d/ca/d644b1e8cdf8dcdcdce3c823c165810879bf229c58189353435fa2d38054"},
+            {"ran",
+             "fb/94/7c84f75a3f40902a0d1a4c478d27d5f6bbb355523836125b85616f56eb90"},
+        };
+        return path("npm/_cacache/index-v5/") + hashes.value(package);
+    }
+
+    // What npx makes for a request: its folder, last changed so many days ago, with the packages.
+    void addNpxFolder(const QString &key, const QStringList &packages, int age, int readAge = 90,
+                      const QString &registry = QStringLiteral("https://registry.npmjs.org/%1/-/x.tgz"))
+    {
+        const QString folder = path("npm/_npx/") + key;
+        QJsonObject wanted;
+        QJsonObject installed;
+        for (const QString &package : packages) {
+            wanted.insert(package, "^1.0.0");
+            installed.insert("node_modules/" + package,
+                             QJsonObject{{"version", package == "@scope/old" ? "2.0.0" : "1.0.0"},
+                                         {"resolved", registry.contains("%1") ? registry.arg(package)
+                                                                              : registry}});
+        }
+        const QString program = folder + "/node_modules/.bin/tool";
+        writeFile(program, "x");
+        QFile f(program);
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        const QDateTime now = QDateTime::currentDateTime();
+        QVERIFY(f.setFileTime(now.addDays(-400), QFileDevice::FileModificationTime));
+        QVERIFY(f.setFileTime(now.addDays(-readAge), QFileDevice::FileAccessTime));
+        f.close();
+        const QString list = folder + "/node_modules/.package-lock.json";
+        writeFile(list, QJsonDocument(QJsonObject{{"packages", installed}}).toJson());
+        setAge(list, age);
+        writeFile(folder + "/package.json",
+                  QJsonDocument(QJsonObject{{"dependencies", wanted}}).toJson());
+        setAge(folder, age);
+    }
+
+    void addNpx()
+    {
+        addNpxFolder("0000000000000001", {"old"}, 90);
+        addNpxFolder("0000000000000002", {"@scope/old"}, 90);
+        addNpxFolder("0000000000000003", {"asked"}, 90);
+        addNpxFolder("0000000000000004", {"@scope/asked"}, 90);
+        addNpxFolder("0000000000000005", {"downloaded"}, 3);
+        addNpxFolder("0000000000000006", {"ran"}, 90, 3);
+        addNpxFolder("0000000000000007", {"old", "asked"}, 90);
+        addNpxFolder("0000000000000008", {"elsewhere"}, 90, 90,
+                     QStringLiteral("git+ssh://git@git.example/elsewhere.git#1234"));
+        addOldFile(path("npm/_npx/0000000000000009/node_modules/x"), 90);
+        setAge(path("npm/_npx/0000000000000009"), 90);
+        addNpxFolder("other", {"old"}, 90);
+        for (const auto &[package, age] :
+             {std::pair{"old", 60}, std::pair{"@scope/old", 60}, std::pair{"asked", 3},
+              std::pair{"@scope/asked", 3}, std::pair{"downloaded", 60}, std::pair{"ran", 60}}) {
+            writeFile(npmIndexEntry(package), "x");
+            setAge(npmIndexEntry(package), age);
+        }
+    }
+
     static QString toolchain(const QString &channel) { return channel + "-aarch64-apple-darwin"; }
 
     // Last used so many days ago: rustc first, and cargo.
@@ -1730,5 +1902,14 @@ private:
     std::unique_ptr<QTemporaryDir> m_dir;
 };
 
-QTEST_GUILESS_MAIN(TestAppCleaner)
+int main(int argc, char *argv[])
+{
+    if (qEnvironmentVariableIsSet(WaitingMark.toLatin1().constData())) {
+        while (std::getchar() != EOF) { }
+        return 0;
+    }
+    QCoreApplication app(argc, argv);
+    TestAppCleaner test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "tst_appcleaner.moc"
