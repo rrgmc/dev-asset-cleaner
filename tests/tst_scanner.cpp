@@ -3,6 +3,8 @@
 
 #include <QDir>
 #include <QFile>
+#include <QProcess>
+#include <QScopeGuard>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
@@ -429,6 +431,60 @@ private slots:
             paths.insert(f.path);
         }
     }
+
+#ifdef Q_OS_MACOS
+    // Nothing on a disk mounted below a folder is counted or deleted, nor is a folder that holds
+    // the mount.
+    void mountedDisk()
+    {
+        const QString mount = path("web/node_modules/a/mnt");
+        QVERIFY(QDir().mkpath(mount));
+        const QString image = path("disk.dmg");
+        const auto hdiutil = [](const QStringList &args) {
+            return QProcess::execute(QStringLiteral("/usr/bin/hdiutil"), args) == 0;
+        };
+        if (!hdiutil({"create", "-quiet", "-size", "2m", "-fs", "HFS+", "-volname", "dac-test",
+                      image})
+            || !hdiutil({"attach", "-quiet", "-nobrowse", "-mountpoint", mount, image}))
+            QSKIP("No disk image could be mounted.");
+        const auto detach =
+            qScopeGuard([&] { hdiutil({"detach", "-quiet", "-force", mount}); });
+        const QString kept = mount + QStringLiteral("/kept.bin");
+        writeFile(kept, 100000);
+
+        const QString web = path("web");
+        QVERIFY(Scanner::treeSize(web) < 100000);
+        QVERIFY(Scanner::scanWatched(web).totalBytes < 100000);
+
+        ScanResult r = Scanner::scan(m_dir->path(), {builtIn("node")});
+        QVERIFY(r.items.isEmpty());
+        QVERIFY(Scanner::detect(web, {builtIn("node")}).detections.isEmpty());
+
+        r = Scanner::scanWhole(web);
+        QCOMPARE(relativePaths(web, r.items), QStringList{"package.json"});
+        QCOMPARE(r.cleanableBytes, 5);
+        QVERIFY(r.totalBytes < 100000);
+        QVERIFY(Scanner::scanWholeSubfolder(web, "node_modules").items.isEmpty());
+        // The mount itself is one of the folder's entries.
+        QCOMPARE(relativePaths(path("web/node_modules/a"),
+                               Scanner::scanWhole(path("web/node_modules/a")).items),
+                 (QStringList{"index.js", "node_modules"}));
+
+        // An item from elsewhere is refused too, by both methods, and nothing in it goes.
+        for (CleanMethod method : {CleanMethod::Delete, CleanMethod::Trash}) {
+            for (const QString &item : {path("web/node_modules"), mount}) {
+                const CleanResult c = Scanner::clean({ScanItem{item, 1}}, method);
+                QCOMPARE(c.failures.size(), 1);
+                QCOMPARE(c.freedBytes + c.trashedBytes, 0);
+            }
+        }
+        QVERIFY(QFile::exists(kept));
+        QVERIFY(QFile::exists(path("web/node_modules/a/index.js")));
+
+        // A mounted disk can itself be the folder.
+        QCOMPARE(relativePaths(mount, Scanner::scanWhole(mount).items).contains("kept.bin"), true);
+    }
+#endif
 
 private:
     QString path(const QString &relative) const { return m_dir->filePath(relative); }

@@ -1,6 +1,7 @@
 #include "Scanner.h"
 
 #include "DiskSize.h"
+#include "MountPoints.h"
 #include "SystemFolders.h"
 
 #include <QCoreApplication>
@@ -71,17 +72,42 @@ QList<CompiledRule> compile(const QList<CleanerType> &types)
     return rules;
 }
 
+// Calls `visit` for every file below `path`, without following links or entering mounted disks.
+void forEachFile(const QString &path, const CancelCheck &canceled,
+                 const std::function<void(const QFileInfo &)> &visit)
+{
+    const MountPoints mounts(path);
+    QStringList pending{path};
+    int count = 0;
+    while (!pending.isEmpty()) {
+        QDirIterator it(pending.takeLast(), AllEntries);
+        while (it.hasNext()) {
+            const QFileInfo e = it.nextFileInfo();
+            if ((++count & 0x3ff) == 0 && canceled && canceled())
+                return;
+            if (isLink(e))
+                continue;
+            if (!e.isDir())
+                visit(e);
+            else if (!mounts.contains(e.filePath()))
+                pending.append(e.filePath());
+        }
+    }
+}
+
 // Walks a folder tree and reports every folder that a rule matches. A matched folder is sized
-// as a whole and not searched further.
+// as a whole and not searched further. A folder that holds a mounted disk is never reported.
 class Walker
 {
 public:
     // Called with the folder, its size and the indexes of the types whose rules matched it.
     using OnMatch = std::function<void(const QString &path, qint64 bytes, const QList<int> &types)>;
 
-    Walker(QList<CompiledRule> rules, const CancelCheck &canceled, OnMatch onMatch,
-           QStringList excludes = {})
-        : m_rules(std::move(rules))
+    // `root` is the folder whose entries are walked.
+    Walker(const QString &root, QList<CompiledRule> rules, const CancelCheck &canceled,
+           OnMatch onMatch, QStringList excludes = {})
+        : m_mounts(root)
+        , m_rules(std::move(rules))
         , m_canceled(canceled)
         , m_onMatch(std::move(onMatch))
         , m_excludes(std::move(excludes))
@@ -114,12 +140,16 @@ public:
             return 0;
         if (!e.isDir())
             return e.size();
+        if (m_mounts.contains(e.filePath()))
+            return 0;
         if (top && isExcluded(e.fileName(), m_excludes))
             return Scanner::treeSize(e.filePath(), m_canceled);
         const QList<int> types = matches(e.fileName(), siblings);
         if (types.isEmpty())
             return walk(e.filePath(), false);
         const qint64 bytes = Scanner::treeSize(e.filePath(), m_canceled);
+        if (m_mounts.isAtOrBelow(e.filePath()))
+            return bytes;
         m_onMatch(e.filePath(), bytes, types);
         return bytes;
     }
@@ -146,6 +176,7 @@ private:
         return types;
     }
 
+    MountPoints m_mounts;
     QList<CompiledRule> m_rules;
     const CancelCheck &m_canceled;
     OnMatch m_onMatch;
@@ -190,7 +221,7 @@ ScanResult scan(const QString &path, const QList<CleanerType> &types, const Canc
                 const QStringList &excludes)
 {
     return runScan(path, canceled, [&](ScanResult &result) {
-        Walker walker(compile(types), canceled,
+        Walker walker(path, compile(types), canceled,
                       [&result](const QString &item, qint64 bytes, const QList<int> &) {
                           result.items.append(ScanItem{item, bytes});
                           result.cleanableBytes += bytes;
@@ -207,7 +238,7 @@ ScanResult scanSubfolder(const QString &path, const QString &name, const QList<C
     return runScan(subPath, canceled, [&](ScanResult &result) {
         // The subfolder's siblings are what its own rules' markers look for.
         const QStringList siblings = QDir(path).entryList(AllEntries, QDir::NoSort);
-        Walker walker(compile(types), canceled,
+        Walker walker(path, compile(types), canceled,
                       [&result](const QString &item, qint64 bytes, const QList<int> &) {
                           result.items.append(ScanItem{item, bytes});
                           result.cleanableBytes += bytes;
@@ -219,14 +250,17 @@ ScanResult scanSubfolder(const QString &path, const QString &name, const QList<C
 ScanResult scanWhole(const QString &path, const CancelCheck &canceled, const QStringList &excludes)
 {
     return runScan(path, canceled, [&](ScanResult &result) {
+        const MountPoints mounts(path);
         const QFileInfoList entries = QDir(path).entryInfoList(AllEntries, QDir::NoSort);
         for (const QFileInfo &e : entries) {
             if (canceled && canceled())
                 break;
+            if (mounts.contains(e.filePath()))
+                continue;
             const qint64 bytes = isLink(e) ? 0 : e.isDir() ? treeSize(e.filePath(), canceled)
                                                            : e.size();
             result.totalBytes += bytes;
-            if (isExcluded(e.fileName(), excludes))
+            if (isExcluded(e.fileName(), excludes) || mounts.isAtOrBelow(e.filePath()))
                 continue;
             result.items.append(ScanItem{e.filePath(), bytes});
             result.cleanableBytes += bytes;
@@ -238,9 +272,13 @@ ScanResult scanWholeSubfolder(const QString &path, const QString &name, const Ca
 {
     const QString subPath = QDir(path).filePath(name);
     return runScan(subPath, canceled, [&](ScanResult &result) {
-        if (isLink(QFileInfo(subPath)))
+        const MountPoints mounts(path);
+        if (isLink(QFileInfo(subPath)) || mounts.contains(subPath))
             return;
-        result.totalBytes = result.cleanableBytes = treeSize(subPath, canceled);
+        result.totalBytes = treeSize(subPath, canceled);
+        if (mounts.isAtOrBelow(subPath))
+            return;
+        result.cleanableBytes = result.totalBytes;
         result.items.append(ScanItem{subPath, result.totalBytes});
     });
 }
@@ -248,15 +286,8 @@ ScanResult scanWholeSubfolder(const QString &path, const QString &name, const Ca
 ScanResult scanWatched(const QString &path, const CancelCheck &canceled)
 {
     return runScan(path, canceled, [&](ScanResult &result) {
-        int count = 0;
-        QDirIterator it(path, AllEntries, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            const QFileInfo e = it.nextFileInfo();
-            if ((++count & 0x3ff) == 0 && canceled && canceled())
-                break;
-            if (!e.isDir() && !isLink(e))
-                result.totalBytes += DiskSize::ofFile(e);
-        }
+        forEachFile(path, canceled,
+                    [&result](const QFileInfo &e) { result.totalBytes += DiskSize::ofFile(e); });
     });
 }
 
@@ -268,15 +299,7 @@ qint64 treeSize(const QString &path, const CancelCheck &canceled)
     if (!info.isDir())
         return info.size();
     qint64 total = 0;
-    int count = 0;
-    QDirIterator it(path, AllEntries, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-        const QFileInfo e = it.nextFileInfo();
-        if ((++count & 0x3ff) == 0 && canceled && canceled())
-            break;
-        if (!e.isDir() && !isLink(e))
-            total += e.size();
-    }
+    forEachFile(path, canceled, [&total](const QFileInfo &e) { total += e.size(); });
     return total;
 }
 
@@ -299,7 +322,7 @@ DetectResult detect(const QString &path, const QList<CleanerType> &types,
     for (qsizetype i = 0; i < candidates.size(); ++i)
         found[i].typeId = candidates.at(i).id;
 
-    Walker walker(compile(candidates), canceled,
+    Walker walker(path, compile(candidates), canceled,
                   [&found, &result](const QString &item, qint64 bytes, const QList<int> &matched) {
                       for (int t : matched) {
                           found[t].items.append(ScanItem{item, bytes});
@@ -405,6 +428,12 @@ CleanResult clean(const QList<ScanItem> &items, CleanMethod method, const Cancel
         if (canceled && canceled())
             break;
         QString error;
+        // Scans leave these out; this is for a disk mounted since.
+        if (MountPoints(item.path).isAtOrBelow(item.path)) {
+            result.failures.append(tr("%1: Another disk is mounted in it.")
+                                       .arg(QDir::toNativeSeparators(item.path)));
+            continue;
+        }
         if (method == CleanMethod::Trash && !SystemFolders::isInTrash(item.path)) {
             bool deleted = false;
             if (moveToTrash(item.path, &error, &deleted)) {

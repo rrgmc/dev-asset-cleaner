@@ -2,6 +2,7 @@
 
 #include "FolderModel.h"
 #include "Format.h"
+#include "clean/MountPoints.h"
 #include "model/Store.h"
 
 #include <QDir>
@@ -163,12 +164,14 @@ void SubfolderModel::reload()
     beginResetModel();
     m_rows.clear();
     if (const Folder *f = m_store->folder(m_folderId); f && f->listsSubfolders()) {
-        // Links are left out: scans never follow them, so there is nothing to clean in one.
+        // Links and mounted disks are left out: scans never enter them, so there is nothing to
+        // clean in one.
+        const MountPoints mounts(f->path);
         const QFileInfoList entries = QDir(f->path).entryInfoList(
             QDir::Dirs | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot | QDir::NoSymLinks,
             QDir::Name | QDir::IgnoreCase);
         for (const QFileInfo &e : entries) {
-            if (e.isJunction())
+            if (e.isJunction() || mounts.contains(e.filePath()))
                 continue;
             Row r;
             r.name = e.fileName();
