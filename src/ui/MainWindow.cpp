@@ -498,9 +498,24 @@ void MainWindow::fillAddMenu(QMenu *menu)
         const bool present = m_store->folderWithPath(cache.path) != nullptr;
         QAction *a = menu->addAction(
             tr("%1  (%2)").arg(cache.name, QDir::toNativeSeparators(cache.path)), this,
-            [this, cache] { addFolderPath(cache.path, Folder::Kind::Whole, {}, cache.name); });
+            [this, cache] { addCache(cache); });
         a->setEnabled(!present);
     }
+}
+
+void MainWindow::addCache(const KnownCache &cache)
+{
+    if (!cache.note.isEmpty()) {
+        QMessageBox box(QMessageBox::Information, tr("Add a tool cache"),
+                        tr("Add %1?").arg(cache.name), QMessageBox::Cancel, this);
+        box.setInformativeText(cache.note);
+        QPushButton *add = box.addButton(tr("Add"), QMessageBox::AcceptRole);
+        box.setDefaultButton(add);
+        box.exec();
+        if (box.clickedButton() != add)
+            return;
+    }
+    addFolderPath(cache.path, Folder::Kind::Whole, {}, cache.name);
 }
 
 void MainWindow::createTray()
@@ -1274,6 +1289,8 @@ void MainWindow::cleanFolder(const QUuid &id, CleanDetailsDialog *from)
                                       "deleted for good.",
                                       nullptr, forGood)
                                        .arg(Format::bytes(forGoodBytes), CleanChoice::trashName()));
+        if (f->kind == Folder::Kind::Whole)
+            box.setInformativeText(KnownCaches::note(f->path));
         // A Whole folder's question already says what goes; its items can be thousands.
         QPushButton *details = f->kind == Folder::Kind::Matching
                                        || (f->kind == Folder::Kind::App && !chosen)

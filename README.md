@@ -28,7 +28,8 @@ Download the latest version from the
    - **Folder** for a folder whose whole contents can go, such as a cache or a downloads folder.
    - **Watch-only folder** for a folder to keep an eye on and never clean, such as disk images or
      an app's data.
-   - A tool cache it found on this computer, such as the npm, Go or Gradle cache.
+   - A tool cache it found on this computer, such as the npm, Go, uv or Gradle cache, or the browsers
+     that Playwright and Puppeteer downloaded.
    - **Apps** for apps on this computer whose data the app understands, today Android
      emulators, Claude, Docker, Node.js versions, Rust toolchains, VS Code and Xcode on macOS. It lists the ones it finds and what each could free.
    - **Add system folders** for the Recycle Bin or Trash and other system caches that are safe

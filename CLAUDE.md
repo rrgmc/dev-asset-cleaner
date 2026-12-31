@@ -124,7 +124,8 @@ work in the main checkout's working tree, which stays on `master`.
   `Unused`, because it can hold chats. It is macOS only until the other systems have been checked.
   `docs/next-app-cleaners.md` describes the apps to add
   next; remove an app's section when its cleaner is built,
-  `KnownCaches` (tool caches offered in the Add menu), `SystemFolders` (the OS's trash and
+  `KnownCaches` (tool caches offered in the Add menu; a cache's `note` is shown when it is added and in the
+  question before it alone is cleaned), `SystemFolders` (the OS's trash and
   cache folders that are safe to empty, offered by `SystemFoldersDialog`; keep browser caches
   and broad folders such as `~/Library/Caches` out of it; `blockedReason` tells a trash that
   macOS's privacy protection keeps from the app, by `EPERM`, from one without file permissions).
