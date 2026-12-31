@@ -81,7 +81,7 @@ work in the main checkout's working tree, which stays on `master`.
   `AppCleaner` (one subclass per app, listed in `AppCleaners::all`: `XcodeCleaner`, for
   derived data, simulators, simulator runtimes, device support files and archives, `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs,
   `AndroidCleaner`, for the Android emulator's snapshots and virtual devices, `DockerCleaner`, for
-  Docker Desktop's build cache, images and containers, `GradleCleaner`, for Gradle's JDKs and versions, `NvmCleaner`, for Node.js versions, `RustupCleaner`, for Rust toolchains, and `VsCodeCleaner`, for VS Code's caches,
+  Docker Desktop's build cache, images and containers, `GradleCleaner`, for Gradle's JDKs and versions, `NpxCleaner`, for the packages that npx downloaded, `NvmCleaner`, for Node.js versions, `RustupCleaner`, for Rust toolchains, and `VsCodeCleaner`, for VS Code's caches,
   project storage and extension leftovers). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
   `Unused` goes into `ScanResult::items`, so every Clean button deletes it; `Choice` only through
   `Monitor::cleanChosen`; `Kept` never. `AppCleaners::scan` measures the findings and drops links
@@ -116,6 +116,12 @@ work in the main checkout's working tree, which stays on `master`.
   Gradle from Homebrew has only the caches. The cleaner leaves out what the versions share, such as
   `caches/modules-2`, which `KnownCaches` offers with the rest of `~/.gradle/caches`. It is macOS only
   until the locks and dates have been checked elsewhere.
+  `NpxCleaner` takes a package's last use from the date of its entry in npm's download cache
+  (`_cacache/index-v5`), which every `npx` run rewrites, checked with npm 8, 10 and 11. The read dates of
+  its programs count too, but are not enough: macOS updates a script's read date only when the script was
+  not in memory. Without an entry, the package can have been used until the index was started. It keeps
+  everything when `ps` cannot list the running programs, and one whose folder is in a program's command
+  line or environment. Tests replace that list. It is macOS only until `ps` has been replaced elsewhere.
   `NvmCleaner` deletes a version's folder itself, because `nvm uninstall` is a shell function. It follows
   nvm's aliases to the default version, and keeps every version when it cannot. The user's aliases that
   name exactly a deleted version go with it; those in `alias/lts` are nvm's own list and stay.
@@ -203,7 +209,7 @@ work in the main checkout's working tree, which stays on `master`.
   `Monitor::warnings` gives each warning's level; a folder over its own `warnBytes` makes the
   clean level at least Low. A folder with `Folder::inWarnings` off (a check box in
   `FolderDialog`, on by default) counts in neither: `Monitor::warningCleanableBytes` leaves
-  it out, the folder list tags its row "not in warnings" (`OutOfWarningsRole`) and does not
+  it out, the folder list tags its row "not in warnings" (`OutOfWarningsRole`; the tag is a switch, `CleanableListView::warningsTagClicked`, and a row that counts shows "in warnings" under the mouse) and does not
   colour it for its own limit. The tray icon shows the clean level as a circle at the bottom left
   and the free level as a triangle at the bottom right, in `Icons::severityColor`.
   `MainWindow::warningReasons` says why, one line per low disk, the total and each large

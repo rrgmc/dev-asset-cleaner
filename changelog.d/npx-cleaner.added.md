@@ -1,0 +1,2 @@
+- **Add > Apps** also finds npx on macOS. It cleans the packages that `npx` downloaded and that were not used for 30 days. A package that is running, such as an MCP server, is kept.
+- In the folder list, click the tag beside a folder's name to take the folder out of the warnings or put it back. Point at a row to see the tag **in warnings**. **Folder > Include in warnings** and the right-click menu do the same.
