@@ -1,0 +1,2 @@
+- **Clean everything** and **Clean the selected groups** start with nothing checked, so only what you check goes.
+- The row of an app such as Xcode shows on its right how much space you can choose to clean.

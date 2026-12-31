@@ -30,15 +30,15 @@ Download the latest version from the
      an app's data.
    - A tool cache it found on this computer, such as the npm, Go or Gradle cache.
    - **Apps** for apps on this computer whose data the app understands, today Android
-     emulators, Claude, Docker and Xcode on macOS. It lists the ones it finds and what each could free.
+     emulators, Claude, Docker, VS Code and Xcode on macOS. It lists the ones it finds and what each could free.
    - **Add system folders** for the Recycle Bin or Trash and other system caches that are safe
      to empty.
 2. Each row shows how much space cleaning would free, or how much a watch-only folder uses. Click its **Clean** button.
 3. The app asks first, and **Show items** lists what will be removed.
 
 To clean several folders at once, use **Clean everything** in the Tools menu or the tray menu, or
-**Clean the selected groups**. The app lists every item it would remove. Uncheck what you want to
-keep, or start from **Select none** and check only what should go.
+**Clean the selected groups**. The app lists every item it could remove, with nothing checked.
+Check what should go, or start from **Select all** and uncheck what you want to keep.
 
 Close the window and the app keeps running in the system tray (the menu bar on macOS). It
 scans your folders again every 30 minutes.
@@ -87,7 +87,7 @@ because cleaning never deletes the whole folder shown there:
 
 - **Unused:** nothing uses it any more. The Clean button deletes these.
 - **Your choice:** probably not needed, but the app cannot be sure. Double-click the row, check the
-  items you want to delete, and click **Clean** there.
+  items you want to delete, and click **Clean** there. The row shows how much space these take.
 - **Kept:** in use, or not understood. These are never deleted.
 
 **Android emulators** (macOS): the snapshots of your virtual devices are your choice. The emulator saves
@@ -107,6 +107,13 @@ days ago are your choice. Docker Desktop has to run, because everything is insid
 itself deletes the items, so they never go to the trash: a container goes for good with the files written
 in it. You can download or build most images again. An image's size leaves out what it shares with other
 images. Volumes are shown, but never deleted. Only Docker Desktop on this computer is looked at.
+
+**VS Code** (macOS): its caches, removed extensions that are still on the disk, and installations of
+extensions that did not finish within 30 days are unused. VS Code also stores data for each project you
+open, such as indexes and chats, and never deletes it. What it stored for projects that no longer exist
+is your choice, because the chats go with it. A project on another computer or on a disk that is not
+connected is kept. Quit VS Code first: everything is kept while it runs. Settings, the local file
+history and files not saved yet are never listed.
 
 **Xcode** (macOS): the derived data of projects that no longer exist is unused. Projects not used for
 30 days, data that does not say which project it is for, and Xcode's shared caches are your choice. A
