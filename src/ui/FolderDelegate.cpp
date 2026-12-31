@@ -51,15 +51,14 @@ QString FolderDelegate::headline(const QModelIndex &index)
         return tr("%1 used").arg(Format::bytes(watched.toLongLong()));
     if (const qint64 cleanable = index.data(FolderModel::CleanableRole).toLongLong(); cleanable > 0)
         return tr("%1 to clean").arg(Format::bytes(cleanable));
-    const qint64 choice = index.data(FolderModel::ChoiceBytesRole).toLongLong();
-    return choice > 0 ? tr("%1 to choose").arg(Format::bytes(choice)) : tr("Nothing to clean");
+    return tr("Nothing to clean");
 }
 
 QString FolderDelegate::secondLine(const QModelIndex &index)
 {
     const QString status = index.data(FolderModel::StatusRole).toString();
     const qint64 choice = index.data(FolderModel::ChoiceBytesRole).toLongLong();
-    if (!status.isEmpty() || choice <= 0 || index.data(FolderModel::CleanableRole).toLongLong() <= 0)
+    if (!status.isEmpty() || choice <= 0)
         return status;
     return tr("%1 to choose").arg(Format::bytes(choice));
 }
@@ -181,11 +180,14 @@ void FolderDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     // Size column.
     const bool warning = index.data(FolderModel::WarningRole).toBool();
     const bool watched = index.data(FolderModel::WatchedBytesRole).isValid();
-    painter->setFont(boldFont);
-    painter->setPen(warning ? WarningColor : textColor);
+    // Bold only for a size, so that the rows with something to clean stand out.
+    const bool hasSize = watched || index.data(FolderModel::CleanableRole).toLongLong() > 0;
+    painter->setFont(hasSize ? boldFont : opt.font);
+    painter->setPen(warning ? WarningColor : hasSize ? textColor : dim);
     painter->drawText(QRect(sizeLeft, line1, sizeWidth, boldFm.height()),
                       Qt::AlignRight | Qt::AlignVCenter,
-                      boldFm.elidedText(headline(index), Qt::ElideRight, sizeWidth));
+                      QFontMetrics(painter->font())
+                          .elidedText(headline(index), Qt::ElideRight, sizeWidth));
     painter->setFont(opt.font);
     const bool hasState = !index.data(FolderModel::StatusRole).toString().isEmpty();
     painter->setPen(warning ? WarningColor : hasState ? dim : textColor);

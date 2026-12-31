@@ -564,6 +564,9 @@ void MainWindow::updateSummary()
     }
     if (warningCleanable != m_monitor->cleanableBytes())
         text += tr("   ·   In warnings: %1").arg(Format::bytes(warningCleanable));
+    const std::optional<qint64> watched = m_monitor->watchedBytes();
+    if (watched)
+        text += tr("   ·   Watch only: %1 used").arg(Format::bytes(*watched));
     m_summary->setText(text);
     m_lowSpace->setText(warningMark() + low.join(QStringLiteral(", ")));
     m_lowSpace->setVisible(!low.isEmpty());
@@ -572,7 +575,7 @@ void MainWindow::updateSummary()
         // The selection is worth its own column only when it is not every group.
         const bool partial = !groups.isEmpty() && groups.size() < m_store->groups().size();
         m_usage->setUsage(m_monitor->cleanableBytes(), groupCleanable, partial,
-                          warningCleanable, m_monitor->warnings().cleanLevel);
+                          warningCleanable, m_monitor->warnings().cleanLevel, watched);
     }
     m_cleanAllAction->setEnabled(groupCleanable > 0);
     m_cleanEverythingAction->setEnabled(m_monitor->cleanableBytes() > 0);

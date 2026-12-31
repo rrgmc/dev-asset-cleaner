@@ -94,6 +94,9 @@ public:
     // The same over the folders that count in the warnings (Folder::inWarnings).
     qint64 warningCleanableBytes() const;
 
+    // The size of every Watch folder together. Nothing without such a folder.
+    std::optional<qint64> watchedBytes() const;
+
     // What the folder's own warning size limits: the space to clean, or a Watch folder's size.
     qint64 measuredBytes(const Folder &folder) const;
     // The folder counts in the warnings and is over its own warning size.
