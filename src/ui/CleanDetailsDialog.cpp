@@ -1,12 +1,16 @@
 #include "CleanDetailsDialog.h"
 
+#include "CleanChoice.h"
 #include "FindingsView.h"
 #include "ItemsDialog.h"
+#include "Spinner.h"
 #include "SubfolderPanel.h"
 #include "clean/Monitor.h"
 #include "model/Store.h"
 
 #include <QDialogButtonBox>
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -19,6 +23,8 @@ CleanDetailsDialog::CleanDetailsDialog(Store *store, Monitor *monitor, const QUu
     , m_folderId(folderId)
     , m_tabs(new QTabWidget(this))
     , m_cleanButton(new QPushButton(tr("&Clean…")))
+    , m_spinner(new SpinnerWidget(this))
+    , m_status(new QLabel(this))
 {
     const Folder *f = m_store->folder(folderId);
     const bool watched = f && f->kind == Folder::Kind::Watch;
@@ -55,14 +61,27 @@ CleanDetailsDialog::CleanDetailsDialog(Store *store, Monitor *monitor, const QUu
         });
     }
 
+    m_status->setTextFormat(Qt::PlainText);  // it can hold the name of a folder
+    m_status->setWordWrap(true);
+
     updateItems();
     updateCleanButton();
+    updateStatus();
     connect(m_monitor, &Monitor::folderChanged, this, [this](const QUuid &id) {
         if (id != m_folderId)
             return;
         updateItems();
         updateCleanButton();
+        updateStatus();
     });
+    connect(m_monitor, &Monitor::cleaned, this,
+            [this](const QUuid &id, const CleanResult &result) {
+                if (id != m_folderId)
+                    return;
+                const Folder *folder = m_store->folder(id);
+                m_message = CleanChoice::doneMessage(result, folder ? folder->name : QString());
+                updateStatus();
+            });
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     buttons->addButton(m_cleanButton, QDialogButtonBox::ActionRole);
@@ -74,8 +93,13 @@ CleanDetailsDialog::CleanDetailsDialog(Store *store, Monitor *monitor, const QUu
     connect(m_cleanButton, &QPushButton::clicked, this,
             [this] { emit cleanRequested(m_folderId); });
 
+    auto *statusRow = new QHBoxLayout;
+    statusRow->addWidget(m_spinner);
+    statusRow->addWidget(m_status, 1);
+
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(m_tabs, 1);
+    layout->addLayout(statusRow);
     layout->addWidget(buttons);
 
     showTab(tab);
@@ -128,4 +152,22 @@ void CleanDetailsDialog::updateCleanButton()
                               && r.valid
                               && (m_findings ? !m_findings->checkedPaths().isEmpty()
                                              : r.cleanableBytes > 0));
+}
+
+void CleanDetailsDialog::updateStatus()
+{
+    const Monitor::State state = m_monitor->state(m_folderId);
+    m_spinner->setRunning(state != Monitor::State::Idle);
+    switch (state) {
+    case Monitor::State::Cleaning:
+        m_message.clear();  // of the cleaning before
+        m_status->setText(tr("Cleaning…"));
+        break;
+    case Monitor::State::Scanning:
+        m_status->setText(tr("Scanning…"));
+        break;
+    case Monitor::State::Idle:
+        m_status->setText(m_message);
+        break;
+    }
 }

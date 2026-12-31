@@ -21,6 +21,7 @@
 #include "ui/MainWindow.h"
 #include "ui/SettingsDialog.h"
 #include "ui/SizeSpinBox.h"
+#include "ui/Spinner.h"
 #include "ui/SubfolderModel.h"
 #include "ui/SubfolderPanel.h"
 #include "ui/SystemFoldersDialog.h"
@@ -304,7 +305,9 @@ private slots:
 
         // The dialog runs with exec(): check it from inside its event loop, and always close it.
         bool opened = false, itemsTab = false, enabledBefore = false, cleaned = false,
-             disabledAfter = false, stillOpen = false, itemsFollow = false;
+             disabledAfter = false, stillOpen = false, itemsFollow = false, quietBefore = false,
+             busyDuring = false, quietAfter = false;
+        QString doneText;
         QTimer::singleShot(0, this, [&] {
             auto *dialog = qobject_cast<CleanDetailsDialog *>(QApplication::activeModalWidget());
             if (!dialog)
@@ -314,7 +317,11 @@ private slots:
             auto *tree = dialog->findChild<QTreeWidget *>();
             enabledBefore = dialog->cleanButton()->isEnabled() && tree
                             && tree->topLevelItemCount() > 0;
+            quietBefore = !dialog->spinner()->isVisible() && dialog->status()->text().isEmpty();
             QTest::mouseClick(dialog->cleanButton(), Qt::LeftButton);
+            // The cleaning's end waits for the event loop, so it is still under way here.
+            busyDuring = dialog->spinner()->isVisible() && !dialog->status()->text().isEmpty()
+                         && !dialog->cleanButton()->isEnabled();
             cleaned = QTest::qWaitFor([&] {
                 return !QFileInfo::exists(m_dir->filePath(QStringLiteral("projects/app/target")))
                        && m_monitor->state(projects) == Monitor::State::Idle;
@@ -322,6 +329,8 @@ private slots:
             disabledAfter = !dialog->cleanButton()->isEnabled();
             itemsFollow = tree && tree->topLevelItemCount() == 0;
             stillOpen = dialog->isVisible();
+            quietAfter = !dialog->spinner()->isVisible();
+            doneText = dialog->status()->text();
             dialog->reject();
         });
         // Double click the row away from its Clean button.
@@ -337,6 +346,11 @@ private slots:
         QVERIFY(stillOpen);
         QVERIFY(disabledAfter);
         QVERIFY(itemsFollow);
+        // It says that the cleaning runs, and then what it did.
+        QVERIFY(quietBefore);
+        QVERIFY(busyDuring);
+        QVERIFY(quietAfter);
+        QVERIFY2(doneText.contains(Format::bytes(4000)), qPrintable(doneText));
         QCOMPARE(m_monitor->result(projects).cleanableBytes, 0);
         QVERIFY(QFileInfo::exists(m_dir->filePath(QStringLiteral("projects/app/Cargo.toml"))));
         QVERIFY(QFileInfo::exists(m_dir->filePath(QStringLiteral("cache/blob"))));

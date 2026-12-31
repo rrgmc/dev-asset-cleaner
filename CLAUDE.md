@@ -122,7 +122,9 @@ work in the main checkout's working tree, which stays on `master`.
   `SystemFoldersDialog`), made when the tab is first shown; each menu opens its own tab. Its
   Clean button cleans the whole folder through `MainWindow::cleanFolder`, with the same
   question and `CleanChoice::method`, and is enabled under the same rule as the row's button
-  (`CanCleanRole`). The dialog stays open and shows the rescan. `SubfolderPanel`
+  (`CanCleanRole`). The dialog stays open and shows the rescan; a line
+  above its buttons, with a spinner, says that the folder is being cleaned or scanned, and then
+  what the cleaning did. `SubfolderPanel`
   lists a folder's first-level subfolders through `SubfolderModel`, which scans and cleans each
   one on its own thread pool, and asks `Monitor` to rescan the folder after each clean. In a
   Whole folder a clean deletes the subfolder itself, and `SubfolderModel::clean` checks
