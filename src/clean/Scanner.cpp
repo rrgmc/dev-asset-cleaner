@@ -304,6 +304,11 @@ qint64 treeSize(const QString &path, const CancelCheck &canceled)
 
 qint64 diskSize(const QString &path, const CancelCheck &canceled)
 {
+    const QFileInfo info(path);
+    if (isLink(info))
+        return 0;
+    if (!info.isDir())
+        return info.exists() ? DiskSize::ofFile(info) : 0;
     qint64 total = 0;
     forEachFile(path, canceled, [&total](const QFileInfo &e) { total += DiskSize::ofFile(e); });
     return total;

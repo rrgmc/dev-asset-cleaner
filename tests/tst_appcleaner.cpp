@@ -1095,6 +1095,8 @@ private slots:
         // Only the archive goes without the user's choice.
         QCOMPARE(r.items.size(), 1);
         QCOMPARE(r.items.first().path, path("gradle/jdks/OpenJDK17.tar.gz"));
+        // It is a file, not a folder, and has a size, too.
+        QVERIFY(r.cleanableBytes >= 100000);
 
         QCOMPARE(cleaner.find(path("gradle"), {"jdks"}, {}).size(), 8);
         QCOMPARE(cleaner.find(path("gradle"), {"versions"}, {}).size(), 9);
@@ -1568,7 +1570,7 @@ private:
         for (const auto &[name, age, lockAge] :
              {std::tuple{"OpenJDK17.tar.gz", 90, 90}, std::tuple{"OpenJDK21.zip", 3, 3},
               std::tuple{"OpenJDK22.zip", 90, 3}}) {
-            writeFile(jdks + name, "x");
+            writeFile(jdks + name, QByteArray(100000, 'x'));
             setAge(jdks + name, age);
             writeFile(jdks + name + ".lock", "x");
             setAge(jdks + name + ".lock", lockAge);
