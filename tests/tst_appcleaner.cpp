@@ -4,6 +4,7 @@
 #include "clean/DockerCleaner.h"
 #include "clean/Monitor.h"
 #include "clean/ProcessAlive.h"
+#include "clean/RustupCleaner.h"
 #include "clean/VsCodeCleaner.h"
 #include "clean/XcodeCleaner.h"
 #include "model/Store.h"
@@ -26,6 +27,7 @@
 #include <QUrl>
 #include <QUuid>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 
@@ -44,6 +46,7 @@ const QStringList Simulators{QStringLiteral("simulators"), QStringLiteral("simul
 const QStringList Emulators{QStringLiteral("snapshots"), QStringLiteral("devices")};
 const QStringList VsCodeParts{QStringLiteral("caches"), QStringLiteral("project-storage"),
                               QStringLiteral("extensions")};
+const QStringList Toolchains{QStringLiteral("toolchains")};
 const QString Runtime = QStringLiteral("com.apple.CoreSimulator.SimRuntime.");
 
 // The id of made-up simulator or runtime number `n`.
@@ -862,6 +865,113 @@ private slots:
 #endif
     }
 
+    void rustToolchainsAreSorted()
+    {
+        addToolchains();
+        const RustupCleaner cleaner = rustup();
+        QVERIFY(cleaner.hasData(path("rustup")));
+        QVERIFY(!cleaner.hasData(path("src")));
+        const ScanResult r = AppCleaners::scan(cleaner, path("rustup"), Toolchains);
+        const QHash<QString, Verdict> expected{
+            {toolchain("stable"), Verdict::Kept},   // the default
+            {toolchain("1.90.0"), Verdict::Choice},
+            {toolchain("1.91"), Verdict::Kept},     // set for a folder
+            {toolchain("1.91.1"), Verdict::Choice}, // not the same as 1.91
+            {toolchain("1.92.0"), Verdict::Choice}, // set for a deleted folder
+            {toolchain("1.93.0"), Verdict::Kept},   // cargo ran not long ago
+            {toolchain("nightly-2026-01-01"), Verdict::Choice},
+            {"my-own", Verdict::Kept},
+            {"-v", Verdict::Kept},
+        };
+        QCOMPARE(verdicts(r.findings), expected);
+        QVERIFY(r.items.isEmpty());  // never without the user's choice
+        for (const Finding &f : r.findings)
+            QVERIFY2(!f.reason.isEmpty(), qPrintable(f.name));
+        QVERIFY(cleaner.find(path("rustup"), {}, {}).isEmpty());
+
+        // Only rustup can delete one.
+        const RustupCleaner without(path("rustup"), {path("no such program")}, {});
+        for (const Finding &f : without.find(path("rustup"), Toolchains, {}))
+            QCOMPARE(f.verdict, Verdict::Kept);
+    }
+
+    void unknownRustupSettingsKeepEveryToolchain()
+    {
+        addToolchains();
+        const QString file = path("rustup/settings.toml");
+        const auto choices = [&] {
+            const QList<Finding> found = rustup().find(path("rustup"), Toolchains, {});
+            return std::count_if(found.cbegin(), found.cend(), [](const Finding &f) {
+                return f.verdict == Verdict::Choice;
+            });
+        };
+        QCOMPARE(choices(), 4);
+        const QByteArray start = "version = \"12\"\n";
+        // Without a default, and with other settings.
+        writeFile(file, "# a comment\n" + start + "auto_install = \"disable\"\nother = 1\n\n[more]\nx\n");
+        QCOMPARE(choices(), 6);
+        // A short name, and a path in single quotes.
+        writeFile(file, start + "default_toolchain = '1.90.0'\n[overrides]\n'"
+                            + path("src/App").toUtf8() + "' = 'nightly'\n");
+        QCOMPARE(choices(), 4);
+        for (const QByteArray &content :
+             {QByteArray(), QByteArray("version = \"13\"\n"), QByteArray("version = 12\n"),
+              start + "default_toolchain = stable\n", start + "default_toolchain = \"stable\n",
+              start + "overrides = { }\n", start + "[overrides\n",
+              start + "[overrides]\n\"/x\" = 1\n", start + "[overrides]\n/x = \"stable\"\n",
+              start + "[overrides]\n\"/\\u00e9\" = \"stable\"\n", start + "broken\n",
+              start + "\xff\n"}) {
+            writeFile(file, content);
+            QVERIFY2(choices() == 0, content.constData());
+        }
+        QVERIFY(QFile::remove(file));
+        QCOMPARE(choices(), 0);
+    }
+
+    void rustToolchainsAreDeletedByRustup()
+    {
+        addToolchains();
+        QList<QStringList> runs;
+        bool deletes = true;
+        Tool::Result answer{true, {}, {}};
+        const QString program = QCoreApplication::applicationFilePath();
+        const RustupCleaner cleaner(
+            path("rustup"), {path("no such program"), program},
+            [&](const QString &used, const QStringList &arguments) {
+                runs.append(QStringList{used} + arguments);
+                if (deletes)
+                    QDir(path("rustup/toolchains/") + arguments.last()).removeRecursively();
+                return answer;
+            });
+        const auto item = [this](const QString &name) {
+            return ScanItem{path("rustup/toolchains/") + name, 10, "toolchain:" + name, {}};
+        };
+        const QString old = toolchain("1.90.0");
+        CleanResult r = AppCleaners::clean(cleaner, {item(old)}, CleanMethod::Trash);
+        QVERIFY(r.failures.isEmpty());
+        QCOMPARE(r.freedBytes, 10);
+        QCOMPARE(runs, (QList<QStringList>{{program, "toolchain", "uninstall", old}}));
+
+        // Nothing that is not an installed toolchain reaches the program.
+        runs.clear();
+        for (const QString &name : {old, QString("-v"), QString("my-own"), QString(),
+                                    "../toolchains/" + toolchain("1.91")})
+            QCOMPARE(AppCleaners::clean(cleaner, {item(name)}, CleanMethod::Delete).failures.size(), 1);
+        QVERIFY(!cleaner.removeByTool(toolchain("1.91.1"), nullptr));
+        QVERIFY(runs.isEmpty());
+
+        // It succeeds and deletes nothing, or fails.
+        deletes = false;
+        const QString other = toolchain("1.91.1");
+        r = AppCleaners::clean(cleaner, {item(other)}, CleanMethod::Delete);
+        QCOMPARE(r.failures.size(), 1);
+        QCOMPARE(r.freedBytes, 0);
+        answer = {false, {}, "made-up failure"};
+        r = AppCleaners::clean(cleaner, {item(other)}, CleanMethod::Delete);
+        QVERIFY(r.failures.value(0).contains("made-up failure"));
+        QVERIFY(QFileInfo(path("rustup/toolchains/") + other).isDir());
+    }
+
     void vsCodeDataIsSorted()
     {
         addVsCode();
@@ -1202,6 +1312,43 @@ private:
 
     // JSON written with single quotes. moc does not see the class in a file with raw strings.
     static QByteArray json(const char *text) { return QByteArray(text).replace('\'', '"'); }
+
+    static QString toolchain(const QString &channel) { return channel + "-aarch64-apple-darwin"; }
+
+    // Last used so many days ago: rustc first, and cargo.
+    void addToolchain(const QString &name, int rustcAge, int cargoAge)
+    {
+        const QString folder = path("rustup/toolchains/") + name;
+        for (const auto &[program, age] : {std::pair{"rustc", rustcAge}, std::pair{"cargo", cargoAge}}) {
+            const QString file = folder + "/bin/" + program;
+            writeFile(file, "x");
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            const QDateTime now = QDateTime::currentDateTime();
+            QVERIFY(f.setFileTime(now.addDays(-400), QFileDevice::FileModificationTime));
+            QVERIFY(f.setFileTime(now.addDays(-age), QFileDevice::FileAccessTime));
+        }
+        setAge(folder, 400);
+    }
+
+    RustupCleaner rustup() const
+    {
+        return RustupCleaner(path("rustup"), {QCoreApplication::applicationFilePath()}, {});
+    }
+
+    void addToolchains()
+    {
+        for (const char *channel : {"stable", "1.90.0", "1.91", "1.91.1", "1.92.0", "nightly-2026-01-01"})
+            addToolchain(toolchain(channel), 90, 90);
+        addToolchain(toolchain("1.93.0"), 90, 3);
+        addToolchain("my-own", 90, 90);
+        addToolchain("-v", 90, 90);
+        writeFile(path("rustup/settings.toml"),
+                  "version = \"12\"\ndefault_toolchain = \"" + toolchain("stable").toUtf8()
+                      + "\"\nprofile = \"default\"\n\n[overrides]\n\"" + path("src/App").toUtf8()
+                      + "\" = \"" + toolchain("1.91").toUtf8() + "\"\n\"" + path("src/Gone").toUtf8()
+                      + "\" = \"" + toolchain("1.92.0").toUtf8() + "\"\n");
+    }
 
     // The name of made-up project storage number `n`.
     static QString storage(int n) { return QStringLiteral("%1").arg(n, 32, 16, QLatin1Char('0')); }

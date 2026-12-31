@@ -89,9 +89,11 @@ qt_add_library(dac_core STATIC
     src/clean/Monitor.h src/clean/Monitor.cpp
     src/clean/MountPoints.h src/clean/MountPoints.cpp
     src/clean/ProcessAlive.h
+    src/clean/RustupCleaner.h src/clean/RustupCleaner.cpp
     src/clean/Scanner.h src/clean/Scanner.cpp
     src/clean/SystemFolders.h src/clean/SystemFolders_p.h src/clean/SystemFolders.cpp
     src/clean/Simctl.h src/clean/Simctl.cpp
+    src/clean/Tool.h src/clean/Tool.cpp
     src/clean/VsCodeCleaner.h src/clean/VsCodeCleaner.cpp
     src/clean/WebCaches.h src/clean/WebCaches.cpp
     src/clean/XcodeCleaner.h src/clean/XcodeCleaner.cpp
