@@ -1,5 +1,6 @@
 #include "CleanDetailsDialog.h"
 
+#include "FindingsView.h"
 #include "ItemsDialog.h"
 #include "SubfolderPanel.h"
 #include "clean/Monitor.h"
@@ -25,7 +26,16 @@ CleanDetailsDialog::CleanDetailsDialog(Store *store, Monitor *monitor, const QUu
                        .arg(f ? f->name : QString()));
     resize(720, 520);
 
-    if (!watched) {
+    const bool app = f && f->kind == Folder::Kind::App;
+    if (app) {
+        resize(860, 560);
+        m_findings = new FindingsView;
+        auto *page = new QWidget;
+        (new QVBoxLayout(page))->addWidget(m_findings);
+        m_tabs->addTab(page, tr("&Items"));
+        connect(m_findings, &FindingsView::checkedChanged, this,
+                &CleanDetailsDialog::updateCleanButton);
+    } else if (!watched) {
         m_items = new ItemsView;
         // A Whole folder deletes everything in it, often thousands of items: show only the totals.
         m_items->setSummaryOnly(f && f->kind == Folder::Kind::Whole);
@@ -76,7 +86,7 @@ void CleanDetailsDialog::showTab(Tab tab)
     if (tab == Tab::Subfolders && m_subfolderPage) {
         m_tabs->setCurrentWidget(m_subfolderPage);
         subfolderPanel();  // no currentChanged when it is the only tab
-    } else if (tab == Tab::Items && m_items) {
+    } else if (tab == Tab::Items && (m_items || m_findings)) {
         m_tabs->setCurrentIndex(0);
     }
 }
@@ -104,13 +114,18 @@ void CleanDetailsDialog::updateItems()
     const Folder *f = m_store->folder(m_folderId);
     if (f && m_items)
         m_items->setResult(f->path, m_monitor->result(m_folderId));
+    if (f && m_findings)
+        m_findings->setResult(m_monitor->result(m_folderId));
 }
 
 void CleanDetailsDialog::updateCleanButton()
 {
-    // The same rule as the folder list's Clean button (FolderModel::CanCleanRole).
+    // The same rule as the folder list's Clean button (FolderModel::CanCleanRole), but for what is
+    // checked in an App folder.
     const ScanResult r = m_monitor->result(m_folderId);
     m_cleanButton->setEnabled(m_store->folder(m_folderId)
                               && m_monitor->state(m_folderId) == Monitor::State::Idle
-                              && r.valid && r.cleanableBytes > 0);
+                              && r.valid
+                              && (m_findings ? !m_findings->checkedPaths().isEmpty()
+                                             : r.cleanableBytes > 0));
 }

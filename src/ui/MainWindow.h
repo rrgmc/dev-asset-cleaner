@@ -108,13 +108,16 @@ private:
     void detectTypes(const QUuid &id = {});
     // Offers the operating system's trash and cache folders found on this computer.
     void addSystemFolders();
+    // Offers the apps on this computer that have a cleaner.
+    void addApps();
     // Appends the tool caches found on this computer.
     void fillAddMenu(QMenu *menu);
     void editFolder(const QUuid &id);
     void removeFolder();
     void rescanFolder();
     // Asks, then cleans the folder. `from` is the CleanDetailsDialog that asked, if any: the
-    // question opens over it, and its Clean subfolders button switches its tab.
+    // question opens over it, and its Clean subfolders button switches its tab. With `from`, an App
+    // folder is cleaned of what is checked there; without it, of what is unused.
     void cleanFolder(const QUuid &id, CleanDetailsDialog *from = nullptr);
     // Opens CleanDetailsDialog on `tab`; the Subfolders tab only for a folder that lists them, and
     // the Items tab not for a Watch folder.

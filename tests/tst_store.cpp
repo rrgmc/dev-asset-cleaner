@@ -250,6 +250,25 @@ private slots:
         QVERIFY(Store(QStringLiteral("unused.json")).typesFor(f).isEmpty());
     }
 
+    void appFoldersKeepTheirAppAndParts()
+    {
+        Folder f;
+        f.kind = Folder::Kind::App;
+        f.path = QStringLiteral("/data");
+        f.app = QStringLiteral("xcode");
+        f.parts = {QStringLiteral("derived-data")};
+        const Folder read = Folder::fromJson(f.toJson());
+        QCOMPARE(read.kind, Folder::Kind::App);
+        QCOMPARE(read.app, f.app);
+        QCOMPARE(read.parts, f.parts);
+        QVERIFY(!read.listsSubfolders());
+        // No types, so a version that does not know the kind deletes nothing.
+        QVERIFY(f.toJson().value(QStringLiteral("types")).toArray().isEmpty());
+        // The other kinds do not write them.
+        f.kind = Folder::Kind::Whole;
+        QVERIFY(!f.toJson().contains(QStringLiteral("app")));
+    }
+
     void customTypeCannotReplaceBuiltIn()
     {
         QTemporaryDir dir;

@@ -29,6 +29,8 @@ Download the latest version from the
    - **Watch-only folder** for a folder to keep an eye on and never clean, such as disk images or
      an app's data.
    - A tool cache it found on this computer, such as the npm, Go or Gradle cache.
+   - **Apps** for apps on this computer whose data the app understands, today Xcode on macOS. It
+     lists the ones it finds and what each could free.
    - **Add system folders** for the Recycle Bin or Trash and other system caches that are safe
      to empty.
 2. Each row shows how much space cleaning would free, or how much a watch-only folder uses. Click its **Clean** button.
@@ -39,7 +41,7 @@ scans your folders again every 30 minutes.
 
 ## What gets deleted
 
-Each folder is one of three kinds, chosen when you add it. A whole folder can become watch only
+Each folder is one of four kinds, chosen when you add it. A whole folder can become watch only
 later, and the other way round, under **Kind** in the folder's settings.
 
 - **Matching folders:** only the build outputs and dependencies of the projects inside are
@@ -48,6 +50,7 @@ later, and the other way round, under **Kind** in the folder's settings.
   to do this to a drive's root, your home folder or any folder above it.
 - **Watch only:** nothing is ever deleted. The row shows the space the folder takes on the disk
   and has no Clean button, and **Clean everything** leaves the folder alone.
+- **App:** only what the app no longer needs is deleted, see [Apps](#apps).
 
 To keep a project untouched, add it to the folder's **excludes** in the folder's settings.
 
@@ -71,6 +74,21 @@ on **Cleaning deletes directly** in Settings.
 
 Only build outputs and dependencies inside a project are deleted, so a `target` folder outside
 a Rust project is left alone. To add your own rules, open **Tools > Cleaner types**.
+
+### Apps
+
+An app such as Xcode mixes data that is in use with data that nothing needs any more. For an app,
+Dev Asset Cleaner checks each item and says why it can go or must stay:
+
+- **Unused:** nothing uses it any more. The Clean button deletes these.
+- **Your choice:** probably not needed, but the app cannot be sure. Double-click the row, check the
+  items you want to delete, and click **Clean** there.
+- **Kept:** in use, or not understood. These are never deleted.
+
+**Xcode** (macOS): the derived data of projects that no longer exist is unused. Projects not used for
+30 days, data that does not say which project it is for, and Xcode's shared caches are your choice. A
+project on a disk that is not connected is kept. A derived data location set in Xcode's settings is
+not read.
 
 ## More features
 

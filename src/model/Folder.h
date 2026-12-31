@@ -14,9 +14,11 @@ struct Folder
     //   a folder of projects, where only build outputs and dependency folders should go.
     // - Watch: nothing, ever. The folder is only measured, by the space it takes on the disk.
     //   For data worth keeping an eye on, such as disk images and session histories.
+    // - App: what an app no longer needs in its own data, as the app's cleaner (AppCleaner) finds
+    //   it. `app` names the cleaner and `parts` the kinds of data it looks at.
     // Stored by name (kindId); a name this version does not know loads as Matching, which
     // deletes nothing without types.
-    enum class Kind { Whole, Matching, Watch };
+    enum class Kind { Whole, Matching, Watch, App };
 
     static QList<Kind> kinds();  // in the order the folder dialog offers them
     static QString kindId(Kind kind);
@@ -32,6 +34,8 @@ struct Folder
     QUuid groupId;         // not in the folder's JSON: the file nests folders in their group
     QStringList excludes;  // names of first-level subfolders that cleaning never touches
     Kind kind = Kind::Matching;
+    QString app;           // App folders: the cleaner's id (AppCleaner::id)
+    QStringList parts;     // App folders: the ids of the cleaner's parts in use
     // Whether the folder counts in the space to clean warning (Settings::cleanAlert) and its
     // own warnBytes can make the tray warn. Off, it is still scanned and cleaned.
     bool inWarnings = true;
