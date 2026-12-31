@@ -463,6 +463,15 @@ private slots:
                  Verdict::Kept);
     }
 
+    void dockerIsFoundWhileItIsOff()
+    {
+        const DockerCleaner cleaner;
+        writeFile(path("docker/config.json"), "{}");
+        QVERIFY(!cleaner.hasData(path("docker")));  // only the command line tool
+        QVERIFY(QDir().mkpath(path("docker/run")));  // no socket: Docker has quit
+        QVERIFY(cleaner.hasData(path("docker")));
+    }
+
     void dockerThatDoesNotAnswerDeletesNothing()
     {
         FakeDocker docker;

@@ -161,8 +161,9 @@ QString DockerCleaner::root(System system) const
 
 bool DockerCleaner::hasData(const QString &root) const
 {
-    // Docker's command line tool alone makes ~/.docker, but not this.
-    return QFileInfo(DockerEngine::socketPath(root)).exists();
+    // The folder of the engine's socket, as the socket itself goes when Docker quits. Docker's
+    // command line tool alone makes ~/.docker, but not this.
+    return QFileInfo(QFileInfo(DockerEngine::socketPath(root)).path()).isDir();
 }
 
 QList<Finding> DockerCleaner::find(const QString &, const QStringList &parts,
