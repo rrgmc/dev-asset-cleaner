@@ -36,6 +36,10 @@ Download the latest version from the
 2. Each row shows how much space cleaning would free, or how much a watch-only folder uses. Click its **Clean** button.
 3. The app asks first, and **Show items** lists what will be removed.
 
+To clean several folders at once, use **Clean everything** in the Tools menu or the tray menu, or
+**Clean the selected groups**. The app lists every item it would remove. Uncheck what you want to
+keep, or start from **Select none** and check only what should go.
+
 Close the window and the app keeps running in the system tray (the menu bar on macOS). It
 scans your folders again every 30 minutes.
 
