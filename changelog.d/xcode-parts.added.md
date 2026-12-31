@@ -1,0 +1,1 @@
+- Xcode in **Add > Apps** also lists device support files, which can take several GB for each system version of your devices, and archives, for you to choose from. If you added Xcode before, turn on the two new parts in its settings.

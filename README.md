@@ -124,6 +124,12 @@ Simulators and simulator runtimes not used for 30 days are your choice. One that
 runtime that a simulator in use needs, is kept. Xcode's own tool deletes them, so they never go to the
 trash: a simulator goes for good with the apps and data in it. Xcode can download a runtime again.
 
+Device support files and archives are always your choice. Device support files are debug symbols that
+Xcode copies from a device, several GB for each system version. Xcode copies them again when you connect
+a device with that version. An archive is an app as you sent it to the App Store or to testers. Without
+it, crash reports of that version cannot be read, and it cannot be made again exactly. An archive
+location set in Xcode's settings is not read.
+
 ## More features
 
 - **Groups.** Sort your folders into groups, shown on the left. Drag a folder onto a group to
