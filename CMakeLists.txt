@@ -88,6 +88,7 @@ qt_add_library(dac_core STATIC
     src/clean/KnownCaches.h src/clean/KnownCaches.cpp
     src/clean/Monitor.h src/clean/Monitor.cpp
     src/clean/MountPoints.h src/clean/MountPoints.cpp
+    src/clean/NvmCleaner.h src/clean/NvmCleaner.cpp
     src/clean/ProcessAlive.h
     src/clean/RustupCleaner.h src/clean/RustupCleaner.cpp
     src/clean/Scanner.h src/clean/Scanner.cpp
