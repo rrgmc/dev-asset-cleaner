@@ -1237,7 +1237,17 @@ void MainWindow::cleanFolder(const QUuid &id, CleanDetailsDialog *from)
         return;
     if (m_confirmCleaning) {
         const qint64 bytes = chosen ? chosen->checkedBytes() : r.cleanableBytes;
-        const bool deletes = CleanChoice::forFolder(method, f->path) == CleanMethod::Delete;
+        // What only the app's own tool can delete never goes to the trash.
+        int forGood = 0;
+        qint64 forGoodBytes = 0;
+        for (const Finding &item : chosen ? chosen->checkedFindings() : QList<Finding>()) {
+            if (!item.toolId.isEmpty()) {
+                ++forGood;
+                forGoodBytes += item.bytes;
+            }
+        }
+        const bool deletes = CleanChoice::forFolder(method, f->path) == CleanMethod::Delete
+                             || (forGood > 0 && forGood == chosenPaths.size());
         const QString path = QDir::toNativeSeparators(f->path);
         const QString what =
             chosen ? tr("%n checked item(s)", nullptr, static_cast<int>(chosenPaths.size()))
@@ -1258,6 +1268,11 @@ void MainWindow::cleanFolder(const QUuid &id, CleanDetailsDialog *from)
         QWidget *owner = from ? static_cast<QWidget *>(from) : this;
         QMessageBox box(QMessageBox::Warning, tr("Clean %1").arg(f->name), question,
                         QMessageBox::Cancel, owner);
+        if (!deletes && forGood > 0)
+            box.setInformativeText(tr("%n of them, about %1, cannot go to the %2 and will be "
+                                      "deleted for good.",
+                                      nullptr, forGood)
+                                       .arg(Format::bytes(forGoodBytes), CleanChoice::trashName()));
         // A Whole folder's question already says what goes; its items can be thousands.
         QPushButton *details = f->kind == Folder::Kind::Matching
                                        || (f->kind == Folder::Kind::App && !chosen)

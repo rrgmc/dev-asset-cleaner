@@ -20,6 +20,7 @@ public:
 
     // Keeps the user's checks for the items that remain. The same scan again changes nothing.
     void setResult(const ScanResult &result);
+    QList<Finding> checkedFindings() const;
     QStringList checkedPaths() const;
     qint64 checkedBytes() const;
     QTreeWidget *tree() const { return m_tree; }

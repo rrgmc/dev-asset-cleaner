@@ -42,6 +42,9 @@ public:
     // recognize gives Verdict::Kept, never a guess.
     virtual QList<Finding> find(const QString &root, const QStringList &parts,
                                 const CancelCheck &canceled) const = 0;
+    // Deletes a finding with a Finding::toolId through the app's own tool, for good. Returns false
+    // with the reason in `error` when it stays.
+    virtual bool removeByTool(const QString &toolId, QString *error) const;
 };
 
 namespace AppCleaners {
@@ -59,9 +62,19 @@ QList<const AppCleaner *> installed();
 
 // Scans an App folder at `root`. The result's findings are everything the cleaner found, and its
 // items are only those with Verdict::Unused. Sizes are the space taken on the disk, because
-// virtual machine disks are sparse: their file size can be many times that.
+// virtual machine disks are sparse: their file size can be many times that. A finding outside
+// `root` is dropped, unless the app's own tool deletes it: then the cleaner gives its size.
 ScanResult scan(const QString &appId, const QString &root, const QStringList &parts,
                 const CancelCheck &canceled = {});
+ScanResult scan(const AppCleaner &cleaner, const QString &root, const QStringList &parts,
+                const CancelCheck &canceled = {});
+
+// Deletes items of a scan, or moves them to the trash (Scanner::clean). Those with a toolId go
+// through the app's own tool, which always deletes for good.
+CleanResult clean(const QString &appId, const QList<ScanItem> &items, CleanMethod method,
+                  const CancelCheck &canceled = {});
+CleanResult clean(const AppCleaner &cleaner, const QList<ScanItem> &items, CleanMethod method,
+                  const CancelCheck &canceled = {});
 
 // Whether something is at `path`. Unknown when the system refuses to say, or when it is on a disk
 // that is not connected: then it must not count as deleted.

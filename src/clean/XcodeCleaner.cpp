@@ -6,8 +6,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
 #include <QRegularExpression>
+#include <QSet>
+#include <QUuid>
 #include <QXmlStreamReader>
 
 namespace {
@@ -20,6 +25,25 @@ QString tr(const char *text)
 QString derivedDataPart()
 {
     return QStringLiteral("derived-data");
+}
+
+QString simulatorsPart()
+{
+    return QStringLiteral("simulators");
+}
+
+QString runtimesPart()
+{
+    return QStringLiteral("simulator-runtimes");
+}
+
+// Starts of a Finding::toolId; the rest is the id that simctl gives.
+const QLatin1String DeviceTool("device:");
+const QLatin1String RuntimeTool("runtime:");
+
+QString simulatorsFolder(const QString &root)
+{
+    return root + QStringLiteral("/CoreSimulator/Devices");
 }
 
 QString derivedDataFolder(const QString &root)
@@ -102,7 +126,56 @@ void judgeProject(Finding &f, const QFileInfo &folder)
                    .arg(dateText(used), shown);
 }
 
+// "iOS 27.0" for com.apple.CoreSimulator.SimRuntime.iOS-27-0.
+QString runtimeName(const QString &identifier)
+{
+    QString name = identifier.section(QLatin1Char('.'), -1);
+    const qsizetype dash = name.indexOf(QLatin1Char('-'));
+    if (dash < 0)
+        return name;
+    return name.left(dash) + QLatin1Char(' ')
+           + name.mid(dash + 1).replace(QLatin1Char('-'), QLatin1Char('.'));
+}
+
+QDateTime usedAt(const QJsonObject &object)
+{
+    return QDateTime::fromString(object.value(QLatin1String("lastUsedAt")).toString(), Qt::ISODate);
+}
+
+bool isRecent(const QDateTime &used)
+{
+    return used.isValid()
+           && used.daysTo(QDateTime::currentDateTime()) <= XcodeCleaner::RecentDays;
+}
+
+void judgeSimulator(Finding &f, const QJsonObject &device)
+{
+    const QString state = device.value(QLatin1String("state")).toString();
+    const QJsonValue available = device.value(QLatin1String("isAvailable"));
+    const QDateTime used = usedAt(device);
+    if (state != QLatin1String("Shutdown")) {
+        f.reason = state.isEmpty() ? tr("Not recognized.")
+                                   : tr("Running, or about to: its state is %1.").arg(state);
+    } else if (isRecent(used)) {
+        f.reason = tr("In use, last on %1.").arg(dateText(used));
+    } else if (!available.isBool()) {
+        f.reason = tr("Not recognized.");
+    } else {
+        f.verdict = Verdict::Choice;
+        const QString when = used.isValid() ? tr("Not used since %1.").arg(dateText(used))
+                                            : tr("Never used.");
+        f.reason = available.toBool()
+                       ? when
+                       : tr("%1 Cannot start, because its runtime is missing.").arg(when);
+    }
+}
+
 } // namespace
+
+XcodeCleaner::XcodeCleaner(SimctlRunner simctl)
+    : m_simctl(std::move(simctl))
+{
+}
 
 QString XcodeCleaner::id() const
 {
@@ -116,14 +189,19 @@ QString XcodeCleaner::name() const
 
 QString XcodeCleaner::description() const
 {
-    return tr("Finds the build data of projects that no longer exist. Data of projects not used "
-              "for a while is listed for you to choose from.");
+    return tr("Finds the build data of projects that no longer exist. Data of projects, simulators "
+              "and simulator runtimes not used for a while are listed for you to choose from.");
 }
 
 QList<AppCleaner::Part> XcodeCleaner::parts() const
 {
     return {{derivedDataPart(), tr("Derived data"),
-             tr("Build outputs and indexes. Xcode makes them again when you build the project.")}};
+             tr("Build outputs and indexes. Xcode makes them again when you build the project.")},
+            {simulatorsPart(), tr("Simulators"),
+             tr("Simulated devices with the apps and data in them. Deleting one is for good.")},
+            {runtimesPart(), tr("Simulator runtimes"),
+             tr("The systems that simulators run. Deleting one is for good, but Xcode can download "
+                "it again.")}};
 }
 
 QString XcodeCleaner::root(System system) const
@@ -134,15 +212,129 @@ QString XcodeCleaner::root(System system) const
 
 bool XcodeCleaner::hasData(const QString &root) const
 {
-    return QFileInfo(derivedDataFolder(root)).isDir();
+    return QFileInfo(derivedDataFolder(root)).isDir() || QFileInfo(simulatorsFolder(root)).isDir();
 }
 
 QList<Finding> XcodeCleaner::find(const QString &root, const QStringList &parts,
                                   const CancelCheck &canceled) const
 {
     QList<Finding> findings;
-    if (!parts.contains(derivedDataPart()))
+    if (parts.contains(derivedDataPart()))
+        findings += findDerivedData(root, canceled);
+    const bool devices = parts.contains(simulatorsPart());
+    const bool runtimes = parts.contains(runtimesPart());
+    if ((devices || runtimes) && !(canceled && canceled()))
+        findings += findSimulators(root, devices, runtimes);
+    return findings;
+}
+
+QList<Finding> XcodeCleaner::findSimulators(const QString &root, bool devices, bool runtimes) const
+{
+    QList<Finding> findings;
+    const QString folder = simulatorsFolder(root);
+    if (!QFileInfo(folder).isDir())
         return findings;
+
+    const auto ask = [this](const QStringList &arguments) {
+        const Simctl::Result answer = m_simctl(arguments);
+        return answer.ok ? QJsonDocument::fromJson(answer.output) : QJsonDocument();
+    };
+    const QJsonDocument list =
+        ask({QStringLiteral("list"), QStringLiteral("devices"), QStringLiteral("-j")});
+    const QJsonValue byRuntime = list.object().value(QLatin1String("devices"));
+    if (!byRuntime.isObject()) {
+        Finding f;
+        f.path = folder;
+        f.name = tr("Simulators");
+        f.reason = tr("Xcode's simulator tool did not list them.");
+        findings.append(f);
+        return findings;
+    }
+
+    // The runtimes that simulators in use need, and how many simulators each has.
+    QSet<QString> neededRuntimes;
+    QHash<QString, int> simulators;
+    const QJsonObject all = byRuntime.toObject();
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        for (const QJsonValue &value : it.value().toArray()) {
+            const QJsonObject device = value.toObject();
+            const QString id = device.value(QLatin1String("udid")).toString();
+            Finding f;
+            f.path = folder + QLatin1Char('/') + id;
+            f.name = tr("Simulator: %1, %2")
+                         .arg(device.value(QLatin1String("name")).toString(), runtimeName(it.key()));
+            f.toolId = DeviceTool + id;
+            judgeSimulator(f, device);
+            ++simulators[it.key()];
+            if (f.verdict == Verdict::Kept)
+                neededRuntimes.insert(it.key());
+            // simctl may list the devices of another folder than this one.
+            if (devices && !QUuid(id).isNull() && QFileInfo(f.path).isDir())
+                findings.append(f);
+        }
+    }
+    if (!runtimes)
+        return findings;
+
+    const QJsonObject images =
+        ask({QStringLiteral("runtime"), QStringLiteral("list"), QStringLiteral("-j")}).object();
+    for (auto it = images.begin(); it != images.end(); ++it) {
+        const QJsonObject image = it.value().toObject();
+        const QString identifier = image.value(QLatin1String("runtimeIdentifier")).toString();
+        const QString path = image.value(QLatin1String("path")).toString();
+        if (QUuid(it.key()).isNull() || identifier.isEmpty() || path.isEmpty())
+            continue;
+        Finding f;
+        f.path = path;
+        f.bytes = static_cast<qint64>(image.value(QLatin1String("sizeBytes")).toDouble());
+        f.name = tr("Runtime: %1 (%2)")
+                     .arg(runtimeName(identifier), image.value(QLatin1String("build")).toString());
+        f.toolId = RuntimeTool + it.key();
+        const QString state = image.value(QLatin1String("state")).toString();
+        const QDateTime used = usedAt(image);
+        if (state != QLatin1String("Ready")) {
+            f.reason = tr("Not ready: its state is %1.").arg(state);
+        } else if (!image.value(QLatin1String("deletable")).toBool()) {
+            f.reason = tr("Xcode's simulator tool cannot delete it.");
+        } else if (neededRuntimes.contains(identifier)) {
+            f.reason = tr("A simulator in use needs it.");
+        } else if (isRecent(used)) {
+            f.reason = tr("In use, last on %1.").arg(dateText(used));
+        } else {
+            f.verdict = Verdict::Choice;
+            f.reason = used.isValid() ? tr("Not used since %1.").arg(dateText(used))
+                                      : tr("Never used.");
+            if (const int count = simulators.value(identifier); count > 0)
+                f.reason += QLatin1Char(' ')
+                            + tr("Simulators that cannot start without it: %1.").arg(count);
+        }
+        findings.append(f);
+    }
+    return findings;
+}
+
+bool XcodeCleaner::removeByTool(const QString &toolId, QString *error) const
+{
+    const bool device = toolId.startsWith(DeviceTool);
+    const QString id = toolId.section(QLatin1Char(':'), 1);
+    // simctl also takes words such as "all".
+    if ((!device && !toolId.startsWith(RuntimeTool)) || QUuid(id).isNull()) {
+        if (error)
+            *error = tr("Not recognized.");
+        return false;
+    }
+    const QString remove = QStringLiteral("delete");
+    const Simctl::Result answer =
+        m_simctl(device ? QStringList{remove, id}
+                        : QStringList{QStringLiteral("runtime"), remove, id});
+    if (!answer.ok && error)
+        *error = answer.error.isEmpty() ? tr("Xcode's simulator tool failed.") : answer.error;
+    return answer.ok;
+}
+
+QList<Finding> XcodeCleaner::findDerivedData(const QString &root, const CancelCheck &canceled) const
+{
+    QList<Finding> findings;
     static const QRegularExpression projectName(QStringLiteral("^(.+)-[a-z]{28}$"));
     // Caches for every project, which Xcode makes again.
     static const QStringList shared{

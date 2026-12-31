@@ -87,6 +87,7 @@ qt_add_library(dac_core STATIC
     src/clean/MountPoints.h src/clean/MountPoints.cpp
     src/clean/Scanner.h src/clean/Scanner.cpp
     src/clean/SystemFolders.h src/clean/SystemFolders_p.h src/clean/SystemFolders.cpp
+    src/clean/Simctl.h src/clean/Simctl.cpp
     src/clean/XcodeCleaner.h src/clean/XcodeCleaner.cpp
 )
 target_include_directories(dac_core PUBLIC src)

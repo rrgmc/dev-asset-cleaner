@@ -133,24 +133,29 @@ void FindingsView::setResult(const ScanResult &result)
     emit checkedChanged();
 }
 
+QList<Finding> FindingsView::checkedFindings() const
+{
+    QList<Finding> checked;
+    for (const Finding &f : m_result.findings) {
+        if (f.verdict != Verdict::Kept && m_checked.value(f.path, f.verdict == Verdict::Unused))
+            checked.append(f);
+    }
+    return checked;
+}
+
 QStringList FindingsView::checkedPaths() const
 {
     QStringList paths;
-    for (const Finding &f : m_result.findings) {
-        if (f.verdict != Verdict::Kept && m_checked.value(f.path, f.verdict == Verdict::Unused))
-            paths.append(f.path);
-    }
+    for (const Finding &f : checkedFindings())
+        paths.append(f.path);
     return paths;
 }
 
 qint64 FindingsView::checkedBytes() const
 {
-    const QStringList paths = checkedPaths();
     qint64 bytes = 0;
-    for (const Finding &f : m_result.findings) {
-        if (paths.contains(f.path))
-            bytes += f.bytes;
-    }
+    for (const Finding &f : checkedFindings())
+        bytes += f.bytes;
     return bytes;
 }
 
