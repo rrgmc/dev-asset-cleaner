@@ -1,5 +1,6 @@
 #include "clean/Monitor.h"
 #include "model/Store.h"
+#include "ui/CleanAllDialog.h"
 #include "ui/CleanChoice.h"
 #include "ui/CleanDetailsDialog.h"
 #include "ui/ItemsDialog.h"
@@ -679,16 +680,121 @@ private slots:
         QVERIFY(system.subfolders());
     }
 
-    void cleanAllCleansEveryFolder()
+    void cleanAllAsksWhatToClean()
     {
+        writeFile(m_dir->filePath(QStringLiteral("cache/other")), 300);
         m_window->addFolderPath(m_dir->filePath(QStringLiteral("projects")), Folder::Kind::Matching, {QStringLiteral("rust")});
         m_window->addFolderPath(m_dir->filePath(QStringLiteral("cache")), Folder::Kind::Whole);
-        QTRY_COMPARE(m_monitor->cleanableBytes(), 4700);
-        QTest::keyClick(m_window.get(), Qt::Key_K, Qt::ControlModifier | Qt::ShiftModifier);
-        QTRY_COMPARE(m_monitor->cleanableBytes(), 0);
+        QTRY_COMPARE(m_monitor->cleanableBytes(), 5000);
         QTRY_VERIFY(!m_monitor->isBusy());
+        const QString blob = m_dir->filePath(QStringLiteral("cache/blob"));
+        const QString other = m_dir->filePath(QStringLiteral("cache/other"));
+        const QString target = m_dir->filePath(QStringLiteral("projects/app/target"));
+
+        // Canceled, it cleans nothing, though the window does not ask before cleaning a folder.
+        bool shown = false;
+        cleanSelectedGroups([&](CleanAllDialog *dialog) {
+            shown = true;
+            dialog->reject();
+        });
+        QVERIFY(shown);
+        QVERIFY(!m_monitor->isBusy());
+        QVERIFY(QFile::exists(blob));
+
+        // One item left out.
+        cleanSelectedGroups([](CleanAllDialog *dialog) {
+            QTreeWidgetItem *cache = dialog->tree()->topLevelItem(1);
+            QCOMPARE(cache->childCount(), 2);
+            QCOMPARE(cache->checkState(0), Qt::Checked);
+            cache->child(0)->setCheckState(0, Qt::Unchecked);  // the largest, blob
+            QCOMPARE(cache->checkState(0), Qt::PartiallyChecked);
+            dialog->cleanButton()->click();
+        });
+        QTRY_VERIFY(!m_monitor->isBusy());
+        QVERIFY(QFile::exists(blob));
+        QVERIFY(!QFile::exists(other));
+        QVERIFY(!QFile::exists(target));
+        QCOMPARE(m_monitor->cleanableBytes(), 700);
+
+        // As listed, it cleans the rest.
+        cleanSelectedGroups([](CleanAllDialog *dialog) { dialog->cleanButton()->click(); });
+        QTRY_VERIFY(!m_monitor->isBusy());
+        QCOMPARE(m_monitor->cleanableBytes(), 0);
+        QVERIFY(!QFile::exists(blob));
         QVERIFY(QFileInfo(m_dir->filePath(QStringLiteral("cache"))).isDir());
-        QVERIFY(!QFileInfo::exists(m_dir->filePath(QStringLiteral("cache/blob"))));
+    }
+
+    void cleanAllDialogSelects()
+    {
+        const QUuid first = m_store->groups().first().id;
+        const QUuid second = m_store->addGroup(QStringLiteral("Caches"));
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("projects")), Folder::Kind::Matching, {QStringLiteral("rust")}, {}, first);
+        m_window->addFolderPath(m_dir->filePath(QStringLiteral("cache")), Folder::Kind::Whole, {}, {}, second);
+        QTRY_COMPARE(m_monitor->cleanableBytes(), 4700);
+        QTRY_VERIFY(!m_monitor->isBusy());
+        const QUuid cache = m_store->foldersIn({second}).first().id;
+
+        CleanAllDialog dialog(m_store.get(), m_monitor.get(), {first, second}, CleanMethod::Delete);
+        const auto bytes = [&dialog] {
+            qint64 sum = 0;
+            for (const CleanAllDialog::Choice &choice : dialog.chosen())
+                sum += choice.bytes;
+            return sum;
+        };
+        const auto rescan = [&] {
+            m_monitor->rescan(cache);
+            QTRY_VERIFY(!m_monitor->isBusy());
+        };
+        QCOMPARE(dialog.tree()->topLevelItemCount(), 2);  // the groups
+        QCOMPARE(bytes(), 4700);
+        QVERIFY(dialog.cleanButton()->isEnabled());
+
+        dialog.selectNoneButton()->click();
+        QVERIFY(dialog.chosen().isEmpty());
+        QTRY_VERIFY(!dialog.cleanButton()->isEnabled());
+        // With nothing selected, what a new scan adds is not selected either.
+        writeFile(m_dir->filePath(QStringLiteral("cache/new")), 50);
+        rescan();
+        QCOMPARE(dialog.tree()->topLevelItem(1)->child(0)->childCount(), 2);
+        QVERIFY(dialog.chosen().isEmpty());
+
+        dialog.selectAllButton()->click();
+        QCOMPARE(bytes(), 4750);
+        QTRY_VERIFY(dialog.cleanButton()->isEnabled());
+
+        // A group's box is for everything in it. The checks outlive a new scan.
+        dialog.tree()->topLevelItem(0)->setCheckState(0, Qt::Unchecked);
+        QCOMPARE(bytes(), 750);
+        dialog.tree()->topLevelItem(1)->child(0)->child(1)->setCheckState(0, Qt::Unchecked);
+        QCOMPARE(bytes(), 700);
+        writeFile(m_dir->filePath(QStringLiteral("cache/newer")), 5);
+        rescan();
+        QCOMPARE(bytes(), 705);
+
+        // Cleaning waits for the scan of a folder with something selected.
+        m_monitor->rescan(cache);
+        QVERIFY(!dialog.cleanButton()->isEnabled());
+        QTRY_VERIFY(dialog.cleanButton()->isEnabled());
+    }
+
+    void cleanAllDialogKeepsWhatIsInsideAnotherFolder()
+    {
+        // The cache is monitored by itself and as an item of the folder above it.
+        const QString above = m_dir->filePath(QStringLiteral("above"));
+        writeFile(above + QStringLiteral("/cache/blob"), 700);
+        writeFile(above + QStringLiteral("/file"), 30);
+        m_window->addFolderPath(above, Folder::Kind::Whole);
+        m_window->addFolderPath(above + QStringLiteral("/cache"), Folder::Kind::Whole);
+        QTRY_COMPARE(m_monitor->cleanableBytes(), 1430);
+        QTRY_VERIFY(!m_monitor->isBusy());
+
+        CleanAllDialog dialog(m_store.get(), m_monitor.get(), {m_store->groups().first().id},
+                              CleanMethod::Delete);
+        QCOMPARE(dialog.chosen().size(), 2);
+        // Leaving out the blob also leaves out the folder that holds it.
+        dialog.tree()->topLevelItem(1)->child(0)->setCheckState(0, Qt::Unchecked);
+        QCOMPARE(dialog.chosen().size(), 1);
+        QCOMPARE(dialog.chosen().first().paths, QStringList{above + QStringLiteral("/file")});
     }
 
     void groupsSplitTheList()
@@ -720,7 +826,10 @@ private slots:
 
         // Cleaning the selected groups leaves the other groups alone.
         m_groups->selectId(second);
-        QTest::keyClick(m_window.get(), Qt::Key_K, Qt::ControlModifier | Qt::ShiftModifier);
+        cleanSelectedGroups([](CleanAllDialog *dialog) {
+            QCOMPARE(dialog->chosen().size(), 1);
+            dialog->cleanButton()->click();
+        });
         QTRY_VERIFY(!QFileInfo::exists(m_dir->filePath(QStringLiteral("cache/blob"))));
         QTRY_VERIFY(!m_monitor->isBusy());
         QVERIFY(QFileInfo::exists(m_dir->filePath(QStringLiteral("projects/app/target"))));
@@ -1437,6 +1546,24 @@ private slots:
     }
 
 private:
+    // Opens the dialog of Group > Clean the selected groups and hands it to `act`, which must close
+    // it.
+    void cleanSelectedGroups(const std::function<void(CleanAllDialog *)> &act)
+    {
+        QTimer::singleShot(0, this, [&act] {
+            auto *dialog = qobject_cast<CleanAllDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            act(dialog);
+            if (dialog->isVisible())
+                dialog->reject();  // a check in `act` failed
+        });
+        // Not by its shortcut, which needs the window to be active again after a dialog.
+        QAction *action = findAction(QStringLiteral("&Clean the selected groups…"),
+                                     QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_K));
+        QVERIFY(action && action->isEnabled());
+        action->trigger();
+    }
+
     // The window's menu action with this text and shortcut.
     QAction *findAction(const QString &text, const QKeySequence &shortcut) const
     {

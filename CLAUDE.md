@@ -61,7 +61,7 @@ work in the main checkout's working tree, which stays on `master`.
   `DetectDialog` refuses the path of a folder of another kind. When a kind changes, `Monitor`
   drops the folder's result at once, stops its scan or cleaning and scans again.
   A Watch folder has a total size and never anything to clean: `Monitor::clean` refuses it and
-  `cleanAll` skips it. `Scanner::scanWatched` measures space on the disk (`DiskSize`), because
+  `CleanAllDialog` leaves it out. `Scanner::scanWatched` measures space on the disk (`DiskSize`), because
   sparse disk images report many times what they use. More kinds may come; each needs an entry in
   `Folder::kinds`, its id, name and description, its scan in `Monitor`'s `folderScan`, and a
   way to add it. An unknown kind id loads as `Matching`, which deletes
@@ -119,7 +119,12 @@ work in the main checkout's working tree, which stays on `master`.
   the folder list, and the `GroupListView::groupMimeType` drag within the group list, reorder
   the store (`Store::moveNextTo`, `moveGroupNextTo`); `ReorderDrop` finds the place and draws
   the style's drop indicator. "Clean all" and "Rescan all" act on the
-  selected groups; Tools has the commands for every group. `FolderListView` derives from
+  selected groups; Tools has the commands for every group. Cleaning several folders always goes
+  through `CleanAllDialog`, a tree of groups, folders and items with check boxes, everything checked
+  at first, and Select all and Select none. `Monitor` has no way to clean every folder: the dialog's
+  choice goes to `Monitor::cleanItems`, which deletes only the listed paths that the new scan still
+  finds in `ScanResult::items`, so never an app's `Choice`. Keep it so: no command cleans several
+  folders without letting the user choose. `FolderListView` derives from
   `CleanableListView`, which handles the Clean buttons and spinners of any model that answers
   `FolderModel`'s roles. `CleanDetailsDialog` has two tabs: Items, an `ItemsView` of the
   folder's last scan (Folder > Show what cleaning deletes, or a double click on the folder's

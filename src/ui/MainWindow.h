@@ -60,7 +60,7 @@ public:
     // The reasons of the Watch folders over their own limit.
     QStringList watchedReasons(const Warnings &warnings) const;
 
-    // Asks before deleting; tests turn the question off.
+    // Asks before cleaning a folder; tests turn the question off.
     void setConfirmCleaning(bool confirm) { m_confirmCleaning = confirm; }
     // Hides the window as to the tray, instead of minimising it, when there is no tray icon;
     // tests set it, as the offscreen platform has no tray.
@@ -122,7 +122,8 @@ private:
     // Opens CleanDetailsDialog on `tab`; the Subfolders tab only for a folder that lists them, and
     // the Items tab not for a Watch folder.
     void showCleanDetails(const QUuid &id, CleanDetailsDialog::Tab tab);
-    // Cleans the selected groups' folders, or every folder.
+    // Lets the user choose in a CleanAllDialog what to clean in the selected groups' folders, or in
+    // every folder. It never cleans without the dialog, not even with setConfirmCleaning(false).
     void cleanAll(bool everything = false);
     void addGroup();
     void removeGroups();

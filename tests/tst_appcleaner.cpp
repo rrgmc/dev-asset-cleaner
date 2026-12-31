@@ -821,8 +821,11 @@ private slots:
         QTRY_VERIFY(monitor.result(id).valid && !monitor.isBusy());
 
         QSignalSpy cleaned(&monitor, &Monitor::cleaned);
-        monitor.cleanAll(CleanMethod::Delete);
+        // Cleaning listed items never deletes one that is the user's choice.
+        monitor.cleanItems(id, {derived("Gone" + Hash), derived("Old" + Hash)},
+                           CleanMethod::Delete);
         QTRY_COMPARE(cleaned.size(), 1);
+        QVERIFY(QFile::exists(derived("Old" + Hash)));
         QVERIFY(!QFile::exists(derived("Gone" + Hash)));
         QCOMPARE(remaining().size(), 6);
         QCOMPARE(monitor.result(id).cleanableBytes, 0);
