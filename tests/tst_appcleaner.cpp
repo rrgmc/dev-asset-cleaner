@@ -1,4 +1,5 @@
 #include "clean/AppCleaner.h"
+#include "clean/ClaudeCleaner.h"
 #include "clean/Monitor.h"
 #include "model/Store.h"
 
@@ -9,6 +10,12 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+
+#ifdef Q_OS_MACOS
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 using AppCleaners::Presence;
 
@@ -135,6 +142,74 @@ private slots:
 #endif
     }
 
+    void claudeProfilesAreSorted()
+    {
+        const QString support = path("Support");
+        // One profile with Cowork sessions, one without, and another app with the same caches.
+        addProfile("Claude", true);
+        addProfile("Second account", false);
+        writeFile(support + "/Other app/Cache/data", "x");
+        writeFile(support + "/Other app/vm_bundles/claudevm.bundle/rootfs.img", "x");
+
+        const ClaudeCleaner cleaner([](const QString &) { return FileLock::State::Free; });
+        QVERIFY(cleaner.hasData(support));
+        QVERIFY(!cleaner.hasData(path("src")));
+        const QStringList both{"web-caches", "cowork-vm"};
+        QHash<QString, Verdict> found = verdicts(cleaner.find(support, both, {}));
+        const QHash<QString, Verdict> expected{
+            {"Claude: Cache.noindex", Verdict::Unused},
+            {"Claude: preview/Code Cache", Verdict::Unused},
+            {"Claude: Cowork VM", Verdict::Kept},
+            {"Second account: Cache.noindex", Verdict::Unused},
+            {"Second account: preview/Code Cache", Verdict::Unused},
+            {"Second account: Cowork VM", Verdict::Choice},
+        };
+        QCOMPARE(found, expected);
+
+        // Each part by itself.
+        QCOMPARE(cleaner.find(support, {"cowork-vm"}, {}).size(), 2);
+        QCOMPARE(cleaner.find(support, {"web-caches"}, {}).size(), 4);
+
+        // Without the sessions folder, nobody knows whether there are sessions.
+        QVERIFY(QDir(support + "/Second account/local-agent-mode-sessions").removeRecursively());
+        found = verdicts(cleaner.find(support, both, {}));
+        QCOMPARE(found.value("Second account: Cowork VM"), Verdict::Kept);
+    }
+
+    void aRunningClaudeKeepsItsProfile()
+    {
+        addProfile("Claude", false);
+        addProfile("Second account", false);
+        for (FileLock::State state : {FileLock::State::Held, FileLock::State::Unknown}) {
+            const ClaudeCleaner cleaner([state](const QString &lock) {
+                return lock.contains("Second") ? state : FileLock::State::Free;
+            });
+            const QList<Finding> found =
+                cleaner.find(path("Support"), {"web-caches", "cowork-vm"}, {});
+            QCOMPARE(found.size(), 6);
+            for (const Finding &f : found)
+                QCOMPARE(f.verdict == Verdict::Kept, f.name.startsWith("Second"));
+        }
+    }
+
+    void fileLocksAreSeen()
+    {
+        QCOMPARE(FileLock::state(path("no such file")), FileLock::State::Unknown);
+#ifdef Q_OS_MACOS
+        const QString file = path("app.lock");
+        writeFile(file, {});
+        QCOMPARE(FileLock::state(file), FileLock::State::Free);
+        const int fd = open(QFile::encodeName(file).constData(), O_RDWR);
+        QVERIFY(fd >= 0);
+        QCOMPARE(flock(fd, LOCK_EX | LOCK_NB), 0);
+        QCOMPARE(FileLock::state(file), FileLock::State::Held);
+        // Asking did not release it.
+        QCOMPARE(FileLock::state(file), FileLock::State::Held);
+        close(fd);
+        QCOMPARE(FileLock::state(file), FileLock::State::Free);
+#endif
+    }
+
     void cleaningDeletesOnlyWhatIsUnusedOrChosen()
     {
         Store store(path("data.json"));
@@ -199,6 +274,30 @@ private:
         QFile f(path);
         QVERIFY2(f.open(QIODevice::WriteOnly), qPrintable(path));
         QCOMPARE(f.write(data), data.size());
+    }
+
+    static QHash<QString, Verdict> verdicts(const QList<Finding> &findings)
+    {
+        QHash<QString, Verdict> result;
+        for (const Finding &f : findings)
+            result.insert(f.name, f.verdict);
+        return result;
+    }
+
+    void addProfile(const QString &name, bool sessions)
+    {
+        const QString profile = path("Support/") + name;
+        writeFile(profile + "/claude_desktop_config.json", "{}");
+        writeFile(profile + "/running-app.lock", {});
+        writeFile(profile + "/Cache.noindex/data", "x");
+        QVERIFY(QDir().mkpath(profile + "/GPUCache"));  // empty: not worth listing
+        writeFile(profile + "/Partitions/preview/Code Cache/data", "x");
+        writeFile(profile + "/Local Storage/data", "x");
+        writeFile(profile + "/vm_bundles/claudevm.bundle/rootfs.img", "x");
+        const QString account = profile + "/local-agent-mode-sessions/account/organization";
+        writeFile(account + "/scheduled-tasks.json", "{}");
+        if (sessions)
+            writeFile(account + "/agent/local_1/audit.jsonl", "x");
     }
 
     void addProject(const QString &name, const QString &project, int daysAgo)

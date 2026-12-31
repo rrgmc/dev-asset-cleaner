@@ -78,15 +78,17 @@ work in the main checkout's working tree, which stays on `master`.
   `Monitor` (runs scans and cleans on a thread pool, keeps results, free space and warnings;
   reads the disks' free space on a thread of its own, one read at a time, as `QStorageInfo`
   can block on a network drive),
-  `AppCleaner` (one subclass per app, listed in `AppCleaners::all`; so far `XcodeCleaner`, for
-  derived data). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
+  `AppCleaner` (one subclass per app, listed in `AppCleaners::all`: `XcodeCleaner`, for
+  derived data, and `ClaudeCleaner`, for the Claude desktop app's caches and Cowork VMs). A cleaner sorts what its app stores into `Verdict`s with a reason for the user:
   `Unused` goes into `ScanResult::items`, so every Clean button deletes it; `Choice` only through
   `Monitor::cleanChosen`; `Kept` never. `AppCleaners::scan` measures the findings and drops links
   and paths outside the root. `AppCleaner::root(System)` says on which systems the app exists; the
   sorting itself must build and be tested on every system, and code that needs one system's API goes
   in its own file. A format it does not recognize is `Kept`, and `AppCleaners::presence` tells a
   deleted path from one it cannot check, such as on a disk that is not connected. A new part is off in
-  the folders added before it,
+  the folders added before it. `ClaudeCleaner` keeps a whole profile unless `FileLock` says that
+  nothing holds its `running-app.lock`; it is macOS only until the Windows data folder and lock have
+  been checked. A Cowork VM is never `Unused`: Claude runs other things in it than Cowork sessions,
   `KnownCaches` (tool caches offered in the Add menu), `SystemFolders` (the OS's trash and
   cache folders that are safe to empty, offered by `SystemFoldersDialog`; keep browser caches
   and broad folders such as `~/Library/Caches` out of it; `blockedReason` tells a trash that
@@ -196,7 +198,7 @@ work in the main checkout's working tree, which stays on `master`.
 - Missing JSON fields must keep old data loading: new fields need defaults in `fromJson` and
   `Store::load`. Sizes are stored as JSON numbers (doubles), exact up to 2^53 bytes.
 - Sizes are file sizes in decimal units (`Format::bytes`), not disk blocks, except for Watch
-  folders; hard links count once per link.
+  and App folders; hard links count once per link.
 - The folder filter matches paths as well as names. Tests that filter must use text that
   cannot occur in a temporary folder name.
 - Code that only one platform compiles goes in a file of its own behind one header:

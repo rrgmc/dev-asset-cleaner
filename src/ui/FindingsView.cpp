@@ -9,6 +9,8 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace {
 constexpr int PathRole = Qt::UserRole + 1;
 constexpr int VerdictRole = Qt::UserRole + 2;  // of a section
@@ -74,6 +76,9 @@ void FindingsView::setResult(const ScanResult &result)
         open.insert(top->data(NameColumn, VerdictRole).toInt(), top->isExpanded());
     }
 
+    const bool hasChoices =
+        std::any_of(result.findings.cbegin(), result.findings.cend(),
+                    [](const Finding &f) { return f.verdict == Verdict::Choice; });
     m_filling = true;
     m_tree->clear();
     for (const Section &section : sections) {
@@ -114,10 +119,12 @@ void FindingsView::setResult(const ScanResult &result)
         top->setFont(SizeColumn, bold);
         top->setData(NameColumn, VerdictRole, int(section.verdict));
         m_tree->addTopLevelItem(top);
-        top->setExpanded(open.value(int(section.verdict),
-                                    section.verdict == Verdict::Choice
-                                        || (section.verdict == Verdict::Unused
-                                            && top->childCount() <= MaxOpenUnused)));
+        // With no choices to make, the reasons to keep things are what is left to see.
+        const bool startsOpen = section.verdict == Verdict::Choice
+                                || (section.verdict == Verdict::Unused
+                                    && top->childCount() <= MaxOpenUnused)
+                                || (section.verdict == Verdict::Kept && !hasChoices);
+        top->setExpanded(open.value(int(section.verdict), startsOpen));
     }
     m_filling = false;
     m_tree->resizeColumnToContents(SizeColumn);

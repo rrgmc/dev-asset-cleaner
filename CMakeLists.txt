@@ -79,7 +79,9 @@ qt_add_library(dac_core STATIC
     src/model/Store.h src/model/Store.cpp
     src/model/TestMode.h src/model/TestMode.cpp
     src/clean/AppCleaner.h src/clean/AppCleaner.cpp
+    src/clean/ClaudeCleaner.h src/clean/ClaudeCleaner.cpp
     src/clean/DiskSize.h
+    src/clean/FileLock.h
     src/clean/KnownCaches.h src/clean/KnownCaches.cpp
     src/clean/Monitor.h src/clean/Monitor.cpp
     src/clean/MountPoints.h src/clean/MountPoints.cpp
@@ -97,9 +99,9 @@ else()
     target_sources(dac_core PRIVATE src/clean/DiskSize_unix.cpp src/clean/SystemFolders_unix.cpp)
 endif()
 if(APPLE)
-    target_sources(dac_core PRIVATE src/clean/MountPoints_mac.cpp)
+    target_sources(dac_core PRIVATE src/clean/FileLock_mac.cpp src/clean/MountPoints_mac.cpp)
 else()
-    target_sources(dac_core PRIVATE src/clean/MountPoints_none.cpp)
+    target_sources(dac_core PRIVATE src/clean/FileLock_none.cpp src/clean/MountPoints_none.cpp)
 endif()
 
 # Widgets, shared by the app and the GUI test.

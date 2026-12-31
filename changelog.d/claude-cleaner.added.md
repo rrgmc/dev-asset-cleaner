@@ -1,0 +1,1 @@
+- **Add > Apps** also finds the Claude desktop app on macOS. It cleans the web caches of every profile, and lists the Cowork virtual machine of profiles without Cowork sessions for you to choose. A profile that Claude is running with is left alone.
